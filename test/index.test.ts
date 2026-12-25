@@ -9,49 +9,102 @@ describe('impound plugin', () => {
   const code = (id: string) => `import thing from "${id}";console.log(thing)`
 
   it('prevents importing a disallowed pattern', async () => {
-    const result = await process(code('bar'), { patterns: [['bar']] }) as RollupError
+    const result = await process(code('bar'), {
+      patterns: [
+        ['bar'],
+      ],
+    }) as RollupError
     expect(result.message).toMatchInlineSnapshot(`"[plugin impound] Invalid import [importing \`bar\` from \`entry.js\`]"`)
   })
 
   it('should work with relative imports', async () => {
-    const result = await process(code('./bar.js'), { patterns: [['bar.js']] }) as RollupError
+    const result = await process(code('./bar.js'), {
+      patterns: [
+        ['bar.js'],
+      ],
+    }) as RollupError
     expect(result.message).toMatchInlineSnapshot(`"[plugin impound] Invalid import [importing \`bar.js\` from \`entry.js\`]"`)
   })
 
   it('should handle absolute paths', async () => {
-    const result = await process(code('/root/bar.js'), { cwd: '/root', patterns: [['bar.js']] }) as RollupError
+    const result = await process(code('/root/bar.js'), {
+      cwd: '/root',
+      patterns: [
+        ['bar.js'],
+      ],
+    }) as RollupError
     expect(result.message).toMatchInlineSnapshot(`"[plugin impound] Invalid import [importing \`bar.js\` from \`entry.js\`]"`)
   })
 
   it('should handle absolutely resolved importers', async () => {
-    const result = await process(code('/root/bar.js'), { cwd: '/root', patterns: [['bar.js']] }, '/root/entry.js') as RollupError
+    const result = await process(code('/root/bar.js'), {
+      cwd: '/root',
+      patterns: [
+        ['bar.js'],
+      ],
+    }, '/root/entry.js') as RollupError
     expect(result.message).toMatchInlineSnapshot(`"[plugin impound] Invalid import [importing \`bar.js\` from \`entry.js\`]"`)
   })
 
   it('should handle RegExp patterns', async () => {
-    const result = await process(code('baar'), { patterns: [[/ba.r/]] }) as RollupError
+    const result = await process(code('baar'), {
+      patterns: [
+        [/ba.r/],
+      ],
+    }) as RollupError
     expect(result.message).toMatchInlineSnapshot(`"[plugin impound] Invalid import [importing \`baar\` from \`entry.js\`]"`)
   })
 
   it('should handle functional patterns', async () => {
-    const result = await process(code('bar'), { patterns: [[id => id === 'bar']] }) as RollupError
+    const result = await process(code('bar'), {
+      patterns: [
+        [
+          id => id === 'bar',
+        ],
+      ],
+    }) as RollupError
     expect(result.message).toMatchInlineSnapshot(`"[plugin impound] Invalid import [importing \`bar\` from \`entry.js\`]"`)
 
-    const result2 = await process(code('bar'), { patterns: [[id => id === 'bar' ? 'boo!' : false]] }) as RollupError
+    const result2 = await process(code('bar'), {
+      patterns: [
+        [
+          id => id === 'bar'
+            ? 'boo!'
+            : false,
+        ],
+      ],
+    }) as RollupError
     expect(result2.message).toMatchInlineSnapshot(`"[plugin impound] boo! [importing \`bar\` from \`entry.js\`]"`)
   })
 
   it('should pass importer to functional patterns', async () => {
-    const result = await process(code('bar'), { patterns: [[(id, importer) => importer === 'entry.js' && id === 'bar']] }) as RollupError
+    const result = await process(code('bar'), {
+      patterns: [
+        [
+          (id, importer) => importer === 'entry.js' && id === 'bar',
+        ],
+      ],
+    }) as RollupError
     expect(result.message).toMatchInlineSnapshot(`"[plugin impound] Invalid import [importing \`bar\` from \`entry.js\`]"`)
 
-    const result2 = await process(code('bar'), { patterns: [[(id, importer) => `${id} is not allowed in ${importer}`]] }) as RollupError
+    const result2 = await process(code('bar'), {
+      patterns: [
+        [
+          (id, importer) => `${id} is not allowed in ${importer}`,
+        ],
+      ],
+    }) as RollupError
     expect(result2.message).toMatchInlineSnapshot(`"[plugin impound] bar is not allowed in entry.js [importing \`bar\` from \`entry.js\`]"`)
   })
 
   it('should handle error: false', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const result = await process(code('bar'), { patterns: [['bar']], error: false }) as RollupError
+    const result = await process(code('bar'), {
+      patterns: [
+        ['bar'],
+      ],
+      error: false,
+    }) as RollupError
     expect(result.message).toBeUndefined()
     expect(errorSpy).toHaveBeenCalledWith('Invalid import [importing `bar` from `entry.js`]')
     errorSpy.mockRestore()
@@ -60,7 +113,13 @@ describe('impound plugin', () => {
   it('deduplicates warnings by default (warn: once)', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     // Two patterns that both match 'bar'; same message would be logged twice without dedup
-    await process(code('bar'), { patterns: [['bar'], [/^bar$/]], error: false })
+    await process(code('bar'), {
+      patterns: [
+        ['bar'],
+        [/^bar$/],
+      ],
+      error: false,
+    })
     expect(errorSpy).toHaveBeenCalledTimes(1)
     errorSpy.mockRestore()
   })
@@ -68,14 +127,28 @@ describe('impound plugin', () => {
   it('logs all warnings when warn is set to always', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     // Two patterns that both match 'bar'; both log without dedup
-    await process(code('bar'), { patterns: [['bar'], [/^bar$/]], error: false, warn: 'always' })
+    await process(code('bar'), {
+      patterns: [
+        ['bar'],
+        [/^bar$/],
+      ],
+      error: false,
+      warn: 'always',
+    })
     expect(errorSpy).toHaveBeenCalledTimes(2)
     errorSpy.mockRestore()
   })
 
   it('raises the same denied import error on every request', () => {
-    const raw = ImpoundPlugin.raw({ patterns: [['secret']], error: true }, { framework: 'rollup', versions: {} })
-    const plugin = (Array.isArray(raw) ? raw : [raw]).find(p => p.name === 'impound') as any
+    const raw = ImpoundPlugin.raw({
+      patterns: [
+        ['secret'],
+      ],
+      error: true,
+    }, { framework: 'rollup', versions: {} })
+    const plugin = (Array.isArray(raw)
+      ? raw
+      : [raw]).find(p => p.name === 'impound') as any
     const error = vi.fn((message: string) => {
       throw new Error(message)
     })
@@ -89,15 +162,27 @@ describe('impound plugin', () => {
   it('supports using matchers array syntax', async () => {
     const result = await process(code('bar'), {
       matchers: [
-        { patterns: [['foo']] }, // This matcher shouldn't apply to 'bar'
-        { patterns: [['bar', 'Using the matchers array syntax']] }, // This should match
+        {
+          patterns: [
+            ['foo'],
+          ],
+        }, // This matcher shouldn't apply to 'bar'
+        {
+          patterns: [
+            ['bar', 'Using the matchers array syntax'],
+          ],
+        }, // This should match
       ],
     }) as RollupError
     expect(result.message).toMatchInlineSnapshot(`"[plugin impound] Using the matchers array syntax [importing \`bar\` from \`entry.js\`]"`)
   })
 
   it(`doesn't apply rule to excluded files`, async () => {
-    const result = await process(code('bar'), { patterns: [['foo']] })
+    const result = await process(code('bar'), {
+      patterns: [
+        ['foo'],
+      ],
+    })
     expect(result).toMatchInlineSnapshot(`
       "var thing = "loaded";
 
@@ -107,7 +192,12 @@ describe('impound plugin', () => {
 
   it('calls onViolation callback with violation info', async () => {
     const onViolation = vi.fn()
-    const result = await process(code('bar'), { patterns: [['bar']], onViolation }) as RollupError
+    const result = await process(code('bar'), {
+      patterns: [
+        ['bar'],
+      ],
+      onViolation,
+    }) as RollupError
     expect(onViolation).toHaveBeenCalledWith({
       id: 'bar',
       importer: 'entry.js',
@@ -118,7 +208,9 @@ describe('impound plugin', () => {
 
   it('allows import when onViolation returns false', async () => {
     const result = await process(code('bar'), {
-      patterns: [['bar']],
+      patterns: [
+        ['bar'],
+      ],
       onViolation: () => false,
     })
     expect(result).toMatchInlineSnapshot(`
@@ -129,13 +221,23 @@ describe('impound plugin', () => {
   })
 
   it('provides a helpful error message when importing a disallowed pattern', async () => {
-    const result = await process(code('bar'), { patterns: [['bar', '"bar" is a dangerous library and should never be used.']] }) as RollupError
+    const result = await process(code('bar'), {
+      patterns: [
+        ['bar', '"bar" is a dangerous library and should never be used.'],
+      ],
+    }) as RollupError
     expect(result.message).toMatchInlineSnapshot(`"[plugin impound] "bar" is a dangerous library and should never be used. [importing \`bar\` from \`entry.js\`]"`)
   })
 
   it('appends suggestions to error message', async () => {
     const result = await process(code('bar'), {
-      patterns: [['bar', 'Server-only import', ['Use a server function instead', 'Move this import to a .server.ts file']]],
+      patterns: [
+        [
+          'bar',
+          'Server-only import',
+          ['Use a server function instead', 'Move this import to a .server.ts file'],
+        ],
+      ],
     }) as RollupError
     expect(result.message).toMatchInlineSnapshot(`
       "[plugin impound] Server-only import [importing \`bar\` from \`entry.js\`]
@@ -148,7 +250,9 @@ describe('impound plugin', () => {
 
   it('skips pattern checks for imports matching excludeFiles', async () => {
     const result = await process(code('bar'), {
-      patterns: [[/^bar$/]],
+      patterns: [
+        [/^bar$/],
+      ],
       excludeFiles: [/^bar$/],
     })
     expect(result).toMatchInlineSnapshot(`
@@ -160,7 +264,9 @@ describe('impound plugin', () => {
 
   it('still applies patterns to imports not matching excludeFiles', async () => {
     const result = await process(code('bar'), {
-      patterns: [[/^bar$/]],
+      patterns: [
+        [/^bar$/],
+      ],
       excludeFiles: [/^foo$/],
     }) as RollupError
     expect(result.message).toMatchInlineSnapshot(`"[plugin impound] Invalid import [importing \`bar\` from \`entry.js\`]"`)
@@ -224,7 +330,9 @@ describe('trace mode', () => {
   it('includes import trace in violation', async () => {
     const result = await processTrace({
       trace: true,
-      patterns: [['secret']],
+      patterns: [
+        ['secret'],
+      ],
     }) as RollupError
     expect(result.message).toContain('Trace:')
     expect(result.message).toContain('entry.js')
@@ -235,7 +343,9 @@ describe('trace mode', () => {
     const result = await processTrace({
       trace: true,
       include: [/middle/],
-      patterns: [['secret']],
+      patterns: [
+        ['secret'],
+      ],
     }) as RollupError
     expect(result.message).toContain('Trace:')
     expect(result.message).toContain('entry.js')
@@ -253,12 +363,21 @@ describe('trace mode', () => {
       input: 'entry.js',
       onwarn: () => {},
       plugins: [
-        ImpoundPlugin.rollup({ trace: true, patterns: [['secret']], error: false, onViolation: info => void violations.push(info) }),
+        ImpoundPlugin.rollup({
+          trace: true,
+          patterns: [
+            ['secret'],
+          ],
+          error: false,
+          onViolation: info => void violations.push(info),
+        }),
         {
           name: 'files',
           resolveId: (id: string) => {
             const clean = id.replace('./', '')
-            return (clean in files || id === 'secret') ? clean : undefined
+            return (clean in files || id === 'secret')
+              ? clean
+              : undefined
           },
           load: (id: string) => files[id] ?? 'export default 1',
         },
@@ -273,7 +392,9 @@ describe('trace mode', () => {
   it('includes code snippet in violation', async () => {
     const result = await processTrace({
       trace: true,
-      patterns: [['secret']],
+      patterns: [
+        ['secret'],
+      ],
     }) as RollupError
     expect(result.message).toContain('Code:')
     expect(result.message).toContain('import secret from "secret"')
@@ -283,7 +404,13 @@ describe('trace mode', () => {
   it('includes suggestions with trace', async () => {
     const result = await processTrace({
       trace: true,
-      patterns: [['secret', 'Server-only import', ['Use a server function']]],
+      patterns: [
+        [
+          'secret',
+          'Server-only import',
+          ['Use a server function'],
+        ],
+      ],
     }) as RollupError
     expect(result.message).toContain('Suggestions:')
     expect(result.message).toContain('Use a server function')
@@ -293,7 +420,9 @@ describe('trace mode', () => {
     const violations: ImpoundViolationInfo[] = []
     await processTrace({
       trace: true,
-      patterns: [['secret']],
+      patterns: [
+        ['secret'],
+      ],
       error: false,
       onViolation: (info) => { violations.push(info) },
     })
@@ -308,7 +437,9 @@ describe('trace mode', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const result = await processTrace({
       trace: true,
-      patterns: [['secret']],
+      patterns: [
+        ['secret'],
+      ],
       error: false,
       onViolation: () => false,
     })
@@ -319,33 +450,64 @@ describe('trace mode', () => {
 
   it('tracks entries resolved before the trace plugin sees them', async () => {
     const violations: ImpoundViolationInfo[] = []
-    const plugins = ImpoundPlugin.rollup({ trace: true, patterns: [['secret', 'Not allowed']], error: false, onViolation: info => void violations.push(info) })
-    const pluginArray = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.rollup({
+      trace: true,
+      patterns: [
+        ['secret', 'Not allowed'],
+      ],
+      error: false,
+      onViolation: info => void violations.push(info),
+    })
+    const pluginArray = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const impoundPlugin = pluginArray.find(plugin => plugin.name === 'impound')!
     const tracePlugin = pluginArray.find(plugin => plugin.name === 'impound:trace')!
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
-    await (impoundPlugin as any).resolveId.call({ error: () => {} }, 'entry.js', undefined, { isEntry: true })
-    await (impoundPlugin as any).resolveId.call({ error: () => {} }, 'middle.js', 'entry.js')
+    await (impoundPlugin as any).resolveId.call({
+      error: () => {},
+    }, 'entry.js', undefined, { isEntry: true })
+    await (impoundPlugin as any).resolveId.call({
+      error: () => {},
+    }, 'middle.js', 'entry.js')
     await (tracePlugin as any).transform.call({}, 'import middle from "middle.js"', 'entry.js')
     await (tracePlugin as any).transform.call({}, 'import secret from "secret"', 'middle.js')
-    await (impoundPlugin as any).resolveId.call({ error: () => {} }, 'secret', 'middle.js')
+    await (impoundPlugin as any).resolveId.call({
+      error: () => {},
+    }, 'secret', 'middle.js')
 
-    expect(violations[0]!.trace).toMatchObject([{ file: 'entry.js', import: 'middle.js' }, { file: 'middle.js' }])
+    expect(violations[0]!.trace).toMatchObject([
+      { file: 'entry.js', import: 'middle.js' },
+      { file: 'middle.js' },
+    ])
     errorSpy.mockRestore()
   })
 
   it('ignores importers that have not been transformed when walking the chain', async () => {
     const violations: ImpoundViolationInfo[] = []
-    const plugins = ImpoundPlugin.rollup({ trace: true, patterns: [['secret', 'Not allowed']], error: false, onViolation: info => void violations.push(info) })
-    const pluginArray = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.rollup({
+      trace: true,
+      patterns: [
+        ['secret', 'Not allowed'],
+      ],
+      error: false,
+      onViolation: info => void violations.push(info),
+    })
+    const pluginArray = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const impoundPlugin = pluginArray.find(plugin => plugin.name === 'impound')!
     const tracePlugin = pluginArray.find(plugin => plugin.name === 'impound:trace')!
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
-    await (impoundPlugin as any).resolveId.call({ error: () => {} }, 'middle.js', 'entry.js')
+    await (impoundPlugin as any).resolveId.call({
+      error: () => {},
+    }, 'middle.js', 'entry.js')
     await (tracePlugin as any).transform.call({}, 'import secret from "secret"', 'middle.js')
-    await (impoundPlugin as any).resolveId.call({ error: () => {} }, 'secret', 'middle.js')
+    await (impoundPlugin as any).resolveId.call({
+      error: () => {},
+    }, 'secret', 'middle.js')
 
     expect(violations[0]!.trace).toBeUndefined()
     errorSpy.mockRestore()
@@ -353,14 +515,25 @@ describe('trace mode', () => {
 
   it('holds a repeated violation once, so a dev server does not accumulate it', async () => {
     const onViolation = vi.fn()
-    const plugins = ImpoundPlugin.rollup({ trace: true, patterns: [['secret', 'Not allowed']], error: false, onViolation })
-    const pluginArray = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.rollup({
+      trace: true,
+      patterns: [
+        ['secret', 'Not allowed'],
+      ],
+      error: false,
+      onViolation,
+    })
+    const pluginArray = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const impoundPlugin = pluginArray.find(plugin => plugin.name === 'impound')!
     const tracePlugin = pluginArray.find(plugin => plugin.name === 'impound:trace')!
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
     for (let i = 0; i < 3; i++) {
-      await (impoundPlugin as any).resolveId.call({ error: () => {} }, 'secret', 'middle.js')
+      await (impoundPlugin as any).resolveId.call({
+        error: () => {},
+      }, 'secret', 'middle.js')
     }
     await (tracePlugin as any).transform.call({}, 'import secret from "secret"', 'middle.js')
 
@@ -372,7 +545,10 @@ describe('trace mode', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     await processTrace({
       trace: true,
-      patterns: [['secret'], [/^secret$/]],
+      patterns: [
+        ['secret'],
+        [/^secret$/],
+      ],
       error: false,
     })
     // Both patterns match but produce the same base message, so only 1 after dedup
@@ -411,7 +587,9 @@ describe('trace mode', () => {
     }
     const result = await buildWithTrace(files, ['secret'], {
       trace: true,
-      patterns: [['secret']],
+      patterns: [
+        ['secret'],
+      ],
     }, [sfcPlugin]) as RollupError
 
     expect(result.message).toContain('Code:')
@@ -448,7 +626,9 @@ describe('trace mode', () => {
     }
     await buildWithTrace(files, ['secret'], {
       trace: true,
-      patterns: [['secret']],
+      patterns: [
+        ['secret'],
+      ],
       error: false,
       onViolation: (info) => { violations.push(info) },
     }, [transformPlugin])
@@ -486,7 +666,9 @@ describe('trace mode', () => {
     }
     await buildWithTrace(files, ['secret'], {
       trace: true,
-      patterns: [['secret']],
+      patterns: [
+        ['secret'],
+      ],
       error: false,
       onViolation: (info) => { violations.push(info) },
     }, [transformPlugin])
@@ -525,7 +707,9 @@ describe('trace mode', () => {
     }
     await buildWithTrace(files, ['secret'], {
       trace: true,
-      patterns: [['secret']],
+      patterns: [
+        ['secret'],
+      ],
       error: false,
       onViolation: (info) => { violations.push(info) },
     }, [transformPlugin])
@@ -538,18 +722,31 @@ describe('trace mode', () => {
   it('uses transformed code when getCombinedSourcemap is not available', async () => {
     // Use ImpoundPlugin.raw to get the base plugin without builder-specific overrides,
     // exercising the base transform path (for webpack/rspack/etc.)
-    const rawPlugins = ImpoundPlugin.raw({ trace: true, patterns: [['secret', 'Not allowed']] }, { framework: 'rollup', versions: {} })
-    const pluginArray = Array.isArray(rawPlugins) ? rawPlugins : [rawPlugins]
+    const rawPlugins = ImpoundPlugin.raw({
+      trace: true,
+      patterns: [
+        ['secret', 'Not allowed'],
+      ],
+    }, { framework: 'rollup', versions: {} })
+    const pluginArray = Array.isArray(rawPlugins)
+      ? rawPlugins
+      : [rawPlugins]
     const impoundPlugin = pluginArray.find(p => p.name === 'impound')!
     const tracePlugin = pluginArray.find(p => p.name === 'impound:trace')!
 
     const errors: string[] = []
-    const context = { error: (msg: string) => errors.push(msg) }
+    const context = {
+      error: (msg: string) => errors.push(msg),
+    }
 
     // Base transform; no getCombinedSourcemap available
-    const transformFn = typeof tracePlugin.transform === 'function' ? tracePlugin.transform : (tracePlugin.transform as any)?.handler
+    const transformFn = typeof tracePlugin.transform === 'function'
+      ? tracePlugin.transform
+      : (tracePlugin.transform as any)?.handler
     await transformFn.call({}, 'import secret from "secret"\nexport default secret', 'middle.js')
-    const resolveIdFn = typeof impoundPlugin.resolveId === 'function' ? impoundPlugin.resolveId : (impoundPlugin.resolveId as any)?.handler
+    const resolveIdFn = typeof impoundPlugin.resolveId === 'function'
+      ? impoundPlugin.resolveId
+      : (impoundPlugin.resolveId as any)?.handler
     await resolveIdFn.call(context, 'secret', 'middle.js')
 
     expect(errors).toHaveLength(1)
@@ -558,13 +755,22 @@ describe('trace mode', () => {
   })
 
   it('falls back to originalCode when sourceContentFor returns null', async () => {
-    const plugins = ImpoundPlugin.rollup({ trace: true, patterns: [['secret', 'Not allowed']] })
-    const pluginArray = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.rollup({
+      trace: true,
+      patterns: [
+        ['secret', 'Not allowed'],
+      ],
+    })
+    const pluginArray = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const impoundPlugin = pluginArray.find(p => p.name === 'impound')!
     const tracePlugin = pluginArray.find(p => p.name === 'impound:trace')!
 
     const errors: string[] = []
-    const context = { error: (msg: string) => errors.push(msg) }
+    const context = {
+      error: (msg: string) => errors.push(msg),
+    }
 
     const originalCode = '// original header\nimport secret from "secret"\nexport default {}'
 
@@ -592,13 +798,22 @@ describe('trace mode', () => {
   })
 
   it('falls back to originalCode from sourcesContent[0] when source is null in mapping', async () => {
-    const plugins = ImpoundPlugin.rollup({ trace: true, patterns: [['secret', 'Not allowed']] })
-    const pluginArray = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.rollup({
+      trace: true,
+      patterns: [
+        ['secret', 'Not allowed'],
+      ],
+    })
+    const pluginArray = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const impoundPlugin = pluginArray.find(p => p.name === 'impound')!
     const tracePlugin = pluginArray.find(p => p.name === 'impound:trace')!
 
     const errors: string[] = []
-    const context = { error: (msg: string) => errors.push(msg) }
+    const context = {
+      error: (msg: string) => errors.push(msg),
+    }
 
     const originalCode = '// original\nimport secret from "secret"\nexport default {}'
 
@@ -626,13 +841,22 @@ describe('trace mode', () => {
   })
 
   it('falls back gracefully when getCombinedSourcemap throws', async () => {
-    const plugins = ImpoundPlugin.rollup({ trace: true, patterns: [['secret', 'Not allowed']] })
-    const pluginArray = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.rollup({
+      trace: true,
+      patterns: [
+        ['secret', 'Not allowed'],
+      ],
+    })
+    const pluginArray = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const impoundPlugin = pluginArray.find(p => p.name === 'impound')!
     const tracePlugin = pluginArray.find(p => p.name === 'impound:trace')!
 
     const errors: string[] = []
-    const context = { error: (msg: string) => errors.push(msg) }
+    const context = {
+      error: (msg: string) => errors.push(msg),
+    }
 
     const traceContext = {
       getCombinedSourcemap: () => { throw new Error('no source map available') },
@@ -647,13 +871,22 @@ describe('trace mode', () => {
   })
 
   it('falls back to transformed code when originalCode is not set and sourceContentFor returns null', async () => {
-    const plugins = ImpoundPlugin.rollup({ trace: true, patterns: [['secret', 'Not allowed']] })
-    const pluginArray = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.rollup({
+      trace: true,
+      patterns: [
+        ['secret', 'Not allowed'],
+      ],
+    })
+    const pluginArray = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const impoundPlugin = pluginArray.find(p => p.name === 'impound')!
     const tracePlugin = pluginArray.find(p => p.name === 'impound:trace')!
 
     const errors: string[] = []
-    const context = { error: (msg: string) => errors.push(msg) }
+    const context = {
+      error: (msg: string) => errors.push(msg),
+    }
 
     // Source map has mappings but empty sourcesContent; originalCode won't be set,
     // and sourceContentFor will return null
@@ -677,13 +910,22 @@ describe('trace mode', () => {
   })
 
   it('handles getCombinedSourcemap returning map without mappings', async () => {
-    const plugins = ImpoundPlugin.rollup({ trace: true, patterns: [['secret', 'Not allowed']] })
-    const pluginArray = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.rollup({
+      trace: true,
+      patterns: [
+        ['secret', 'Not allowed'],
+      ],
+    })
+    const pluginArray = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const impoundPlugin = pluginArray.find(p => p.name === 'impound')!
     const tracePlugin = pluginArray.find(p => p.name === 'impound:trace')!
 
     const errors: string[] = []
-    const context = { error: (msg: string) => errors.push(msg) }
+    const context = {
+      error: (msg: string) => errors.push(msg),
+    }
 
     const traceContext = {
       getCombinedSourcemap: () => ({
@@ -705,13 +947,22 @@ describe('trace mode', () => {
 describe('trace mode (deferred violations)', () => {
   it('defers and flushes violations when importer is not yet transformed', async () => {
     // Simulate dev-mode: resolveId fires before the importer's transform
-    const plugins = ImpoundPlugin.rollup({ trace: true, patterns: [['secret', 'Not allowed']] })
-    const pluginArray = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.rollup({
+      trace: true,
+      patterns: [
+        ['secret', 'Not allowed'],
+      ],
+    })
+    const pluginArray = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const impoundPlugin = pluginArray.find(p => p.name === 'impound')!
     const tracePlugin = pluginArray.find(p => p.name === 'impound:trace')!
 
     const errors: string[] = []
-    const context = { error: (msg: string) => errors.push(msg) }
+    const context = {
+      error: (msg: string) => errors.push(msg),
+    }
 
     await (impoundPlugin as any).resolveId.call(context, 'middle.js', undefined, { isEntry: true })
     await (impoundPlugin as any).resolveId.call(context, 'middle.js', undefined, { isEntry: true })
@@ -733,8 +984,15 @@ describe('trace mode (deferred violations)', () => {
   })
 
   it('reports immediately when importer is already in module graph', async () => {
-    const plugins = ImpoundPlugin.rollup({ trace: true, patterns: [['secret', 'Not allowed']] })
-    const pluginArray = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.rollup({
+      trace: true,
+      patterns: [
+        ['secret', 'Not allowed'],
+      ],
+    })
+    const pluginArray = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const impoundPlugin = pluginArray.find(p => p.name === 'impound')!
     const tracePlugin = pluginArray.find(p => p.name === 'impound:trace')!
 
@@ -755,8 +1013,16 @@ describe('trace mode (deferred violations)', () => {
   })
 
   it('flushes deferred violations with absolute path when resolveId uses relative', async () => {
-    const plugins = ImpoundPlugin.rollup({ trace: true, cwd: '/root', patterns: [['secret', 'Not allowed']] })
-    const pluginArray = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.rollup({
+      trace: true,
+      cwd: '/root',
+      patterns: [
+        ['secret', 'Not allowed'],
+      ],
+    })
+    const pluginArray = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const impoundPlugin = pluginArray.find(p => p.name === 'impound')!
     const tracePlugin = pluginArray.find(p => p.name === 'impound:trace')!
 
@@ -778,8 +1044,15 @@ describe('trace mode (deferred violations)', () => {
   })
 
   it('flushes deferred violations when transform id has query string', async () => {
-    const plugins = ImpoundPlugin.rollup({ trace: true, patterns: [['secret', 'Not allowed']] })
-    const pluginArray = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.rollup({
+      trace: true,
+      patterns: [
+        ['secret', 'Not allowed'],
+      ],
+    })
+    const pluginArray = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const impoundPlugin = pluginArray.find(p => p.name === 'impound')!
     const tracePlugin = pluginArray.find(p => p.name === 'impound:trace')!
 
@@ -801,10 +1074,20 @@ describe('trace mode (deferred violations)', () => {
   })
 
   it('skips filtered importers in trace mode', async () => {
-    const plugins = ImpoundPlugin.rollup({ trace: true, include: [/^app\./], patterns: [['secret']] })
-    const pluginArray = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.rollup({
+      trace: true,
+      include: [/^app\./],
+      patterns: [
+        ['secret'],
+      ],
+    })
+    const pluginArray = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const impoundPlugin = pluginArray.find(p => p.name === 'impound')!
-    const context = { error: () => {} }
+    const context = {
+      error: () => {},
+    }
 
     // 'other.js' doesn't match include filter; should return undefined (no match)
     const result = await (impoundPlugin as any).resolveId.call(context, 'secret', 'other.js')
@@ -823,7 +1106,9 @@ describe('trace mode (deferred violations)', () => {
     const result = await buildWithTrace(files, libs, {
       trace: true,
       maxTraceDepth: 1,
-      patterns: [['secret']],
+      patterns: [
+        ['secret'],
+      ],
     }) as RollupError
 
     // A chain cut off by the depth limit never reaches an entry.
@@ -832,13 +1117,23 @@ describe('trace mode (deferred violations)', () => {
   })
 
   it('accumulates multiple deferred violations for the same importer', async () => {
-    const plugins = ImpoundPlugin.rollup({ trace: true, patterns: [['secret'], ['other']] })
-    const pluginArray = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.rollup({
+      trace: true,
+      patterns: [
+        ['secret'],
+        ['other'],
+      ],
+    })
+    const pluginArray = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const impoundPlugin = pluginArray.find(p => p.name === 'impound')!
     const tracePlugin = pluginArray.find(p => p.name === 'impound:trace')!
 
     const errors: string[] = []
-    const context = { error: (msg: string) => errors.push(msg) }
+    const context = {
+      error: (msg: string) => errors.push(msg),
+    }
 
     // Two violations from the same importer; both deferred
     await (impoundPlugin as any).resolveId.call(context, 'secret', 'middle.js')
@@ -852,12 +1147,24 @@ describe('trace mode (deferred violations)', () => {
   it('deferred violations with warn: always report all occurrences', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
-    const plugins = ImpoundPlugin.rollup({ trace: true, patterns: [['secret'], [/^secret$/]], error: false, warn: 'always' })
-    const pluginArray = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.rollup({
+      trace: true,
+      patterns: [
+        ['secret'],
+        [/^secret$/],
+      ],
+      error: false,
+      warn: 'always',
+    })
+    const pluginArray = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const impoundPlugin = pluginArray.find(p => p.name === 'impound')!
     const tracePlugin = pluginArray.find(p => p.name === 'impound:trace')!
 
-    const context = { error: () => {} }
+    const context = {
+      error: () => {},
+    }
 
     await (impoundPlugin as any).resolveId.call(context, 'secret', 'middle.js')
     await (tracePlugin as any).transform('import secret from "secret";export default secret', 'middle.js')
@@ -867,13 +1174,22 @@ describe('trace mode (deferred violations)', () => {
   })
 
   it('handles importer with no matching import location for rawId', async () => {
-    const plugins = ImpoundPlugin.rollup({ trace: true, patterns: [['secret', 'Not allowed']] })
-    const pluginArray = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.rollup({
+      trace: true,
+      patterns: [
+        ['secret', 'Not allowed'],
+      ],
+    })
+    const pluginArray = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const impoundPlugin = pluginArray.find(p => p.name === 'impound')!
     const tracePlugin = pluginArray.find(p => p.name === 'impound:trace')!
 
     const errors: string[] = []
-    const context = { error: (msg: string) => errors.push(msg) }
+    const context = {
+      error: (msg: string) => errors.push(msg),
+    }
 
     // Transform with code that doesn't contain the import specifier 'secret'.
     // The module graph will have the importer but no import location for 'secret'.
@@ -886,13 +1202,22 @@ describe('trace mode (deferred violations)', () => {
   })
 
   it('builds trace through intermediate modules with line info', async () => {
-    const plugins = ImpoundPlugin.rollup({ trace: true, patterns: [['secret', 'Not allowed']] })
-    const pluginArray = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.rollup({
+      trace: true,
+      patterns: [
+        ['secret', 'Not allowed'],
+      ],
+    })
+    const pluginArray = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const impoundPlugin = pluginArray.find(p => p.name === 'impound')!
     const tracePlugin = pluginArray.find(p => p.name === 'impound:trace')!
 
     const errors: string[] = []
-    const context = { error: (msg: string) => errors.push(msg) }
+    const context = {
+      error: (msg: string) => errors.push(msg),
+    }
 
     await (impoundPlugin as any).resolveId('entry.js', undefined, { isEntry: true })
 
@@ -920,7 +1245,9 @@ describe('trace mode (deferred violations)', () => {
     const result = await buildWithTrace(files, libs, {
       trace: true,
       cwd: '/root',
-      patterns: [['secret']],
+      patterns: [
+        ['secret'],
+      ],
     }) as RollupError
 
     expect(result.message).toContain('Trace:')
@@ -933,13 +1260,22 @@ describe('trace mode (deferred violations)', () => {
   it('formats trace step without line info when graphEntry has no matching specifier', async () => {
     // The entry's import map has no matching specifier for "middle.js", so its trace step
     // carries no line or column.
-    const plugins = ImpoundPlugin.rollup({ trace: true, patterns: [['secret', 'Not allowed']] })
-    const pluginArray = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.rollup({
+      trace: true,
+      patterns: [
+        ['secret', 'Not allowed'],
+      ],
+    })
+    const pluginArray = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const impoundPlugin = pluginArray.find(p => p.name === 'impound')!
     const tracePlugin = pluginArray.find(p => p.name === 'impound:trace')!
 
     const errors: string[] = []
-    const context = { error: (msg: string) => errors.push(msg) }
+    const context = {
+      error: (msg: string) => errors.push(msg),
+    }
 
     await (impoundPlugin as any).resolveId('entry.js', undefined, { isEntry: true })
 
@@ -961,7 +1297,9 @@ describe('trace mode (deferred violations)', () => {
   it('formats trace without cwd', async () => {
     const result = await processTrace({
       trace: true,
-      patterns: [['secret', 'Not allowed']],
+      patterns: [
+        ['secret', 'Not allowed'],
+      ],
     }) as RollupError
 
     expect(result.message).toContain('Trace:')
@@ -971,13 +1309,23 @@ describe('trace mode (deferred violations)', () => {
   it('finds snippet via fallback when rawId differs from source specifier', async () => {
     // Simulates frameworks like Nuxt where alias resolution rewrites import specifiers
     // before resolveId sees them (e.g. ../server/api/test → ~~/server/api/test)
-    const plugins = ImpoundPlugin.rollup({ trace: true, cwd: '/root', patterns: [[/server\/api/, 'Not allowed']] })
-    const pluginArray = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.rollup({
+      trace: true,
+      cwd: '/root',
+      patterns: [
+        [/server\/api/, 'Not allowed'],
+      ],
+    })
+    const pluginArray = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const impoundPlugin = pluginArray.find(p => p.name === 'impound')!
     const tracePlugin = pluginArray.find(p => p.name === 'impound:trace')!
 
     const errors: string[] = []
-    const context = { error: (msg: string) => errors.push(msg) }
+    const context = {
+      error: (msg: string) => errors.push(msg),
+    }
 
     // Transform with source code using a relative specifier
     await (tracePlugin as any).transform('import api from "../server/api/test";\nconsole.log(api)', '/root/app/app.vue')
@@ -996,13 +1344,22 @@ describe('trace mode (deferred violations)', () => {
 
   it('handles fallback when no specifier matches the resolved id', async () => {
     // The fallback loop runs but no specifier matches; snippet remains undefined
-    const plugins = ImpoundPlugin.rollup({ trace: true, patterns: [[/secret/, 'Not allowed']] })
-    const pluginArray = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.rollup({
+      trace: true,
+      patterns: [
+        [/secret/, 'Not allowed'],
+      ],
+    })
+    const pluginArray = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const impoundPlugin = pluginArray.find(p => p.name === 'impound')!
     const tracePlugin = pluginArray.find(p => p.name === 'impound:trace')!
 
     const errors: string[] = []
-    const context = { error: (msg: string) => errors.push(msg) }
+    const context = {
+      error: (msg: string) => errors.push(msg),
+    }
 
     // Transform with an import that doesn't match the resolved id at all
     await (tracePlugin as any).transform('import foo from "unrelated-module";\nexport default foo', 'middle.js')
@@ -1015,13 +1372,22 @@ describe('trace mode (deferred violations)', () => {
   })
 
   it('finds snippet via fallback without cwd', async () => {
-    const plugins = ImpoundPlugin.rollup({ trace: true, patterns: [[/server\/api/, 'Not allowed']] })
-    const pluginArray = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.rollup({
+      trace: true,
+      patterns: [
+        [/server\/api/, 'Not allowed'],
+      ],
+    })
+    const pluginArray = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const impoundPlugin = pluginArray.find(p => p.name === 'impound')!
     const tracePlugin = pluginArray.find(p => p.name === 'impound:trace')!
 
     const errors: string[] = []
-    const context = { error: (msg: string) => errors.push(msg) }
+    const context = {
+      error: (msg: string) => errors.push(msg),
+    }
 
     await (tracePlugin as any).transform('import api from "~~/server/api/test";\nconsole.log(api)', 'app.vue')
     await (impoundPlugin as any).resolveId.call(context, 'server/api/test', 'app.vue')
@@ -1032,13 +1398,22 @@ describe('trace mode (deferred violations)', () => {
 
   it('finds snippet via suffix match when specifier uses aliases', async () => {
     // When the source has an alias like ~~/server/api/test and the resolved id is server/api/test
-    const plugins = ImpoundPlugin.rollup({ trace: true, patterns: [[/server\/api/, 'Not allowed']] })
-    const pluginArray = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.rollup({
+      trace: true,
+      patterns: [
+        [/server\/api/, 'Not allowed'],
+      ],
+    })
+    const pluginArray = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const impoundPlugin = pluginArray.find(p => p.name === 'impound')!
     const tracePlugin = pluginArray.find(p => p.name === 'impound:trace')!
 
     const errors: string[] = []
-    const context = { error: (msg: string) => errors.push(msg) }
+    const context = {
+      error: (msg: string) => errors.push(msg),
+    }
 
     // Transform with aliased import
     await (tracePlugin as any).transform('import api from "~~/server/api/test";\nconsole.log(api)', 'app.vue')
@@ -1057,18 +1432,24 @@ describe('trace mode (deferred violations)', () => {
     const violations: ImpoundViolationInfo[] = []
     const traced = ImpoundPlugin.rollup({
       trace: true,
-      patterns: [['secret', 'Denied']],
+      patterns: [
+        ['secret', 'Denied'],
+      ],
       onViolation: (info) => {
         violations.push(info)
         return false
       },
     })
-    const tracedArray = Array.isArray(traced) ? traced : [traced]
+    const tracedArray = Array.isArray(traced)
+      ? traced
+      : [traced]
     const impound = tracedArray.find(plugin => plugin.name === 'impound')!
     const tracer = tracedArray.find(plugin => plugin.name === 'impound:trace')!
 
     await (tracer as any).transform.call({}, 'const x = "mod";const m = import(x);import secret from "secret"', 'test.js')
-    await (impound as any).resolveId.call({ error: () => {} }, 'secret', 'test.js')
+    await (impound as any).resolveId.call({
+      error: () => {},
+    }, 'secret', 'test.js')
 
     expect(violations[0]!.snippet!.line).toBe(1)
     expect(violations[0]!.snippet!.text).toContain('import secret from "secret"')
@@ -1077,13 +1458,22 @@ describe('trace mode (deferred violations)', () => {
   it('registers module in graph even when parsing fails (e.g. Vue SFC)', async () => {
     // When es-module-lexer can't parse a file (like a raw Vue SFC), the module should
     // still be registered in the graph so that resolveId can report violations immediately.
-    const plugins = ImpoundPlugin.rollup({ trace: true, patterns: [['secret', 'Not allowed']] })
-    const pluginArray = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.rollup({
+      trace: true,
+      patterns: [
+        ['secret', 'Not allowed'],
+      ],
+    })
+    const pluginArray = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const impoundPlugin = pluginArray.find(p => p.name === 'impound')!
     const tracePlugin = pluginArray.find(p => p.name === 'impound:trace')!
 
     const errors: string[] = []
-    const context = { error: (msg: string) => errors.push(msg) }
+    const context = {
+      error: (msg: string) => errors.push(msg),
+    }
 
     // Transform with unparseable SFC content; parse will fail
     await (tracePlugin as any).transform('<script setup>\nimport secret from "secret"\n</script>', 'app.vue')
@@ -1098,12 +1488,22 @@ describe('trace mode (deferred violations)', () => {
   it('deferred violations with error: false log to console', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
-    const plugins = ImpoundPlugin.rollup({ trace: true, patterns: [['secret']], error: false })
-    const pluginArray = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.rollup({
+      trace: true,
+      patterns: [
+        ['secret'],
+      ],
+      error: false,
+    })
+    const pluginArray = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const impoundPlugin = pluginArray.find(p => p.name === 'impound')!
     const tracePlugin = pluginArray.find(p => p.name === 'impound:trace')!
 
-    const context = { error: () => {} }
+    const context = {
+      error: () => {},
+    }
 
     await (impoundPlugin as any).resolveId.call(context, 'secret', 'middle.js')
     expect(errorSpy).not.toHaveBeenCalled()
@@ -1119,12 +1519,22 @@ describe('trace mode (deferred violations)', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
     // Use two patterns that produce the same message for the same import
-    const plugins = ImpoundPlugin.rollup({ trace: true, patterns: [['secret', 'Not allowed']], error: false })
-    const pluginArray = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.rollup({
+      trace: true,
+      patterns: [
+        ['secret', 'Not allowed'],
+      ],
+      error: false,
+    })
+    const pluginArray = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const impoundPlugin = pluginArray.find(p => p.name === 'impound')!
     const tracePlugin = pluginArray.find(p => p.name === 'impound:trace')!
 
-    const context = { error: () => {} }
+    const context = {
+      error: () => {},
+    }
 
     // First: defer a violation, then flush via transform
     await (impoundPlugin as any).resolveId.call(context, 'secret', 'a.js')
@@ -1159,7 +1569,9 @@ describe('denied modules with named imports', () => {
   it('lets the build continue when only warning', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const result = await buildWithTrace(files, ['secret'], {
-      patterns: [['secret', 'Not allowed']],
+      patterns: [
+        ['secret', 'Not allowed'],
+      ],
       error: false,
     })
     expect(result).not.toHaveProperty('message')
@@ -1170,7 +1582,9 @@ describe('denied modules with named imports', () => {
   it('reports the denied import, not a missing proxy export', async () => {
     const result = await buildWithTrace(files, ['secret'], {
       trace: 'lazy',
-      patterns: [['secret', 'Not allowed']],
+      patterns: [
+        ['secret', 'Not allowed'],
+      ],
     }) as RollupError
     expect(result.message).toContain('Not allowed')
     expect(result.message).not.toContain('is not exported by')
@@ -1183,13 +1597,25 @@ describe('trace mode (lazy) on webpack and rspack', () => {
   const nativeContext = (errors: Error[]) => {
     const mod = (resource: string, code: string) => ({
       resource,
-      originalSource: () => ({ source: () => code }),
+      originalSource: () => ({
+        source: () => code,
+      }),
     })
     const entry = mod('/p/entry.js', 'import { loadAuth } from "./session.js"')
     const session = mod('/p/session.js', 'import { getUsers } from "./queries.server"\nexport const loadAuth = getUsers')
     const incoming = new Map<unknown, { originModule: unknown }[]>([
-      [entry, [{ originModule: null }]],
-      [session, [{ originModule: entry }]],
+      [
+        entry,
+        [
+          { originModule: null },
+        ],
+      ],
+      [
+        session,
+        [
+          { originModule: entry },
+        ],
+      ],
     ])
     return {
       getNativeBuildContext: () => ({
@@ -1197,19 +1623,40 @@ describe('trace mode (lazy) on webpack and rspack', () => {
         compilation: {
           errors,
           modules: [entry, session],
-          moduleGraph: { getIncomingConnections: (m: unknown) => incoming.get(m) ?? [] },
+          moduleGraph: {
+            getIncomingConnections: (m: unknown) => incoming.get(m) ?? [],
+          },
         },
       }),
     }
   }
 
   const report = async (trace: 'lazy') => {
-    const plugins = ImpoundPlugin.raw({ cwd: '/p', trace, patterns: [['queries.server', 'Server-only', ['Use a server function']]] }, { framework: 'webpack', versions: {}, webpack: { compiler: {} } } as any)
-    const array = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.raw({
+      cwd: '/p',
+      trace,
+      patterns: [
+        [
+          'queries.server',
+          'Server-only',
+          ['Use a server function'],
+        ],
+      ],
+    }, {
+      framework: 'webpack',
+      versions: {},
+      webpack: { compiler: {} },
+    } as any)
+    const array = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const plugin = array.find(p => p.name === 'impound')!
     const errors: Error[] = []
     const ctx = nativeContext(errors)
-    await (plugin as any).resolveId.call({ ...ctx, error: () => {} }, './queries.server', '/p/session.js')
+    await (plugin as any).resolveId.call({
+      ...ctx,
+      error: () => {},
+    }, './queries.server', '/p/session.js')
     await (plugin as any).buildEnd.call(ctx)
     return errors.map(e => e.message).join('\n')
   }
@@ -1232,8 +1679,20 @@ describe('trace mode (lazy) on webpack and rspack', () => {
   })
 
   it('skips modules with no resource and unknown ids', async () => {
-    const plugins = ImpoundPlugin.raw({ cwd: '/p', trace: 'lazy', patterns: [['queries.server', 'Server-only']] }, { framework: 'webpack', versions: {}, webpack: { compiler: {} } } as any)
-    const array = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.raw({
+      cwd: '/p',
+      trace: 'lazy',
+      patterns: [
+        ['queries.server', 'Server-only'],
+      ],
+    }, {
+      framework: 'webpack',
+      versions: {},
+      webpack: { compiler: {} },
+    } as any)
+    const array = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const plugin = array.find(p => p.name === 'impound')!
     const errors: Error[] = []
     // A concatenated or runtime module has no `resource`, and the importer is a file the
@@ -1243,22 +1702,47 @@ describe('trace mode (lazy) on webpack and rspack', () => {
         framework: 'webpack',
         compilation: {
           errors,
-          modules: [{ originalSource: () => null }],
-          moduleGraph: { getIncomingConnections: () => [] },
+          modules: [
+            {
+              originalSource: () => null,
+            },
+          ],
+          moduleGraph: {
+            getIncomingConnections: () => [],
+          },
         },
       }),
     }
-    await (plugin as any).resolveId.call({ ...ctx, error: () => {} }, './queries.server', '/p/unknown.js')
+    await (plugin as any).resolveId.call({
+      ...ctx,
+      error: () => {},
+    }, './queries.server', '/p/unknown.js')
     await (plugin as any).buildEnd.call(ctx)
     expect(errors.map(e => e.message).join('')).toContain('Server-only')
   })
 
   it('reports without a chain when no cwd is set and the importer has no known origin', async () => {
-    const plugins = ImpoundPlugin.raw({ trace: 'lazy', patterns: [['queries.server', 'Server-only']] }, { framework: 'webpack', versions: {}, webpack: { compiler: {} } } as any)
-    const array = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.raw({
+      trace: 'lazy',
+      patterns: [
+        ['queries.server', 'Server-only'],
+      ],
+    }, {
+      framework: 'webpack',
+      versions: {},
+      webpack: { compiler: {} },
+    } as any)
+    const array = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const plugin = array.find(p => p.name === 'impound')!
     const errors: Error[] = []
-    const session = { resource: 'session.js', originalSource: () => ({ source: () => 'import { getUsers } from "./queries.server"' }) }
+    const session = {
+      resource: 'session.js',
+      originalSource: () => ({
+        source: () => 'import { getUsers } from "./queries.server"',
+      }),
+    }
     const ctx = {
       getNativeBuildContext: () => ({
         framework: 'webpack',
@@ -1266,11 +1750,18 @@ describe('trace mode (lazy) on webpack and rspack', () => {
           errors,
           modules: [session],
           // A concatenated origin module has no `resource`, so it cannot be a chain step.
-          moduleGraph: { getIncomingConnections: () => [{ originModule: {} }] },
+          moduleGraph: {
+            getIncomingConnections: () => [
+              { originModule: {} },
+            ],
+          },
         },
       }),
     }
-    await (plugin as any).resolveId.call({ ...ctx, error: () => {} }, './queries.server', 'session.js')
+    await (plugin as any).resolveId.call({
+      ...ctx,
+      error: () => {},
+    }, './queries.server', 'session.js')
     await (plugin as any).buildEnd.call(ctx)
 
     const message = errors.map(e => e.message).join('')
@@ -1285,10 +1776,19 @@ describe('virtual modules', () => {
       input: 'entry.js',
       onwarn() {},
       plugins: [
-        ImpoundPlugin.rollup({ patterns: [['secret', 'Server-only']], ...opts } as ImpoundOptions),
+        ImpoundPlugin.rollup({
+          patterns: [
+            ['secret', 'Server-only'],
+          ],
+          ...opts,
+        } as ImpoundOptions),
         {
           name: 'virtual',
-          resolveId: id => id === 'virtual:mod' ? '\0virtual:mod' : ['entry.js', 'secret'].includes(id) ? id : undefined,
+          resolveId: id => id === 'virtual:mod'
+            ? '\0virtual:mod'
+            : ['entry.js', 'secret'].includes(id)
+                ? id
+                : undefined,
           load: id => ({
             'entry.js': 'import v from "virtual:mod";console.log(v)',
             '\0virtual:mod': 'import secret from "secret";export default secret',
@@ -1305,11 +1805,20 @@ describe('virtual modules', () => {
   })
 
   it('checks a virtual importer passed by rspack as /\\0id', async () => {
-    const raw = ImpoundPlugin.raw({ error: false, patterns: [['secret.js', 'Server-only']] }, { framework: 'rspack', versions: {} } as any)
-    const plugin = (Array.isArray(raw) ? raw : [raw]).find(p => p.name === 'impound') as any
+    const raw = ImpoundPlugin.raw({
+      error: false,
+      patterns: [
+        ['secret.js', 'Server-only'],
+      ],
+    }, { framework: 'rspack', versions: {} } as any)
+    const plugin = (Array.isArray(raw)
+      ? raw
+      : [raw]).find(p => p.name === 'impound') as any
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
-      expect(await plugin.resolveId.call({ error: () => {} }, 'secret.js', '/\0virtual-mod')).toBe('\0impound:proxy')
+      expect(await plugin.resolveId.call({
+        error: () => {},
+      }, 'secret.js', '/\0virtual-mod')).toBe('\0impound:proxy')
       expect(error).toHaveBeenCalledWith('Server-only [importing `secret.js` from `/\0virtual-mod`]')
     }
     finally {
@@ -1318,8 +1827,14 @@ describe('virtual modules', () => {
   })
 
   it('does not remove null bytes inside an importer id', async () => {
-    const raw = ImpoundPlugin.raw({ patterns: [['secret.js']] }, { framework: 'rollup', versions: {} })
-    const plugin = (Array.isArray(raw) ? raw : [raw]).find(p => p.name === 'impound') as any
+    const raw = ImpoundPlugin.raw({
+      patterns: [
+        ['secret.js'],
+      ],
+    }, { framework: 'rollup', versions: {} })
+    const plugin = (Array.isArray(raw)
+      ? raw
+      : [raw]).find(p => p.name === 'impound') as any
     const error = vi.fn()
 
     for (const importer of ['src/\0virtual-mod', '\0virtual\0mod', '/\0virtual\0mod']) {
@@ -1329,22 +1844,35 @@ describe('virtual modules', () => {
   })
 
   it('respects include for virtual modules', async () => {
-    const code = await build({ include: [/^src\//] })
+    const code = await build({
+      include: [/^src\//],
+    })
     expect(code).toContain('TOP-SECRET')
   })
 })
 
 describe('reporting when the build is already failing', () => {
   const lazy = () => {
-    const plugins = ImpoundPlugin.rollup({ trace: 'lazy', patterns: [['secret', 'Denied']] })
-    const array = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.rollup({
+      trace: 'lazy',
+      patterns: [
+        ['secret', 'Denied'],
+      ],
+    })
+    const array = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     return array.find(plugin => plugin.name === 'impound')!
   }
   const ctx = (error: (msg: string) => void) => ({
     error,
     getModuleInfo: (id: string) => ({
-      code: id === 'middle.js' ? 'import secret from "secret"' : 'import middle from "middle.js"',
-      importers: id === 'middle.js' ? ['entry.js'] : [],
+      code: id === 'middle.js'
+        ? 'import secret from "secret"'
+        : 'import middle from "middle.js"',
+      importers: id === 'middle.js'
+        ? ['entry.js']
+        : [],
       isEntry: id === 'entry.js',
     }),
   })
@@ -1382,18 +1910,24 @@ describe('locating a denied import the bundler pre-resolved', () => {
     const violations: ImpoundViolationInfo[] = []
     const plugins = ImpoundPlugin.rollup({
       trace: true,
-      patterns: [[/a\.js$/, 'Denied']],
+      patterns: [
+        [/a\.js$/, 'Denied'],
+      ],
       onViolation: (info) => {
         violations.push(info)
         return false
       },
     })
-    const array = Array.isArray(plugins) ? plugins : [plugins]
+    const array = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const impound = array.find(plugin => plugin.name === 'impound')!
     const trace = array.find(plugin => plugin.name === 'impound:trace')!
 
     await (trace as any).transform.call({}, 'import "./data.js"\nimport "./a.js"\n', 'entry.js')
-    await (impound as any).resolveId.call({ error: () => {} }, 'a.js', 'entry.js')
+    await (impound as any).resolveId.call({
+      error: () => {},
+    }, 'a.js', 'entry.js')
 
     // the caret belongs on line 2, where `./a.js` is imported, not line 1 (`./data.js`)
     expect(violations[0]!.snippet!.line).toBe(2)
@@ -1408,8 +1942,26 @@ describe('trace mode parity on a real build', () => {
 
   it('reports the same violation, chain and suggestions either way', async () => {
     const [eager, lazy] = await Promise.all([
-      buildWithTrace(files, ['secret'], { trace: true, patterns: [['secret', 'Server-only', ['Use a server function']]] }),
-      buildWithTrace(files, ['secret'], { trace: 'lazy', patterns: [['secret', 'Server-only', ['Use a server function']]] }),
+      buildWithTrace(files, ['secret'], {
+        trace: true,
+        patterns: [
+          [
+            'secret',
+            'Server-only',
+            ['Use a server function'],
+          ],
+        ],
+      }),
+      buildWithTrace(files, ['secret'], {
+        trace: 'lazy',
+        patterns: [
+          [
+            'secret',
+            'Server-only',
+            ['Use a server function'],
+          ],
+        ],
+      }),
     ]) as [RollupError, RollupError]
 
     for (const { message } of [eager, lazy]) {
@@ -1423,8 +1975,18 @@ describe('trace mode parity on a real build', () => {
 
   it('attributes the error to the same plugin either way', async () => {
     const [eager, lazy] = await Promise.all([
-      buildWithTrace(files, ['secret'], { trace: true, patterns: [['secret']] }),
-      buildWithTrace(files, ['secret'], { trace: 'lazy', patterns: [['secret']] }),
+      buildWithTrace(files, ['secret'], {
+        trace: true,
+        patterns: [
+          ['secret'],
+        ],
+      }),
+      buildWithTrace(files, ['secret'], {
+        trace: 'lazy',
+        patterns: [
+          ['secret'],
+        ],
+      }),
     ]) as [RollupError, RollupError]
     expect(eager.message.startsWith('[plugin impound]')).toBe(true)
     expect(lazy.message.startsWith('[plugin impound]')).toBe(true)
@@ -1433,15 +1995,26 @@ describe('trace mode parity on a real build', () => {
 
 describe('trace mode (lazy) graph walking', () => {
   const lazyPlugin = () => {
-    const plugins = ImpoundPlugin.rollup({ trace: 'lazy', maxTraceDepth: 3, patterns: [['secret', 'Not allowed']] })
-    const array = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.rollup({
+      trace: 'lazy',
+      maxTraceDepth: 3,
+      patterns: [
+        ['secret', 'Not allowed'],
+      ],
+    })
+    const array = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     return array.find(plugin => plugin.name === 'impound')!
   }
 
   const walk = async (graph: Record<string, { code?: string, importers?: string[], dynamicImporters?: string[], isEntry?: boolean }>, importer: string) => {
     const plugin = lazyPlugin()
     const error = vi.fn()
-    const ctx = { error, getModuleInfo: (id: string) => graph[id] ?? null }
+    const ctx = {
+      error,
+      getModuleInfo: (id: string) => graph[id] ?? null,
+    }
     await (plugin as any).resolveId.call(ctx, 'secret', importer)
     await (plugin as any).buildEnd.call(ctx)
     return error.mock.calls[0]?.[0] as string | undefined
@@ -1450,8 +2023,14 @@ describe('trace mode (lazy) graph walking', () => {
   it('walks a chain deeper than one hop', async () => {
     const message = await walk({
       'entry.js': { code: 'import "a.js"', importers: [], isEntry: true },
-      'a.js': { code: 'import "b.js"', importers: ['entry.js'] },
-      'b.js': { code: 'import secret from "secret"', importers: ['a.js'] },
+      'a.js': {
+        code: 'import "b.js"',
+        importers: ['entry.js'],
+      },
+      'b.js': {
+        code: 'import secret from "secret"',
+        importers: ['a.js'],
+      },
     }, 'b.js')
     expect(message).toContain('1. entry.js')
     expect(message).toContain('2. a.js')
@@ -1461,9 +2040,18 @@ describe('trace mode (lazy) graph walking', () => {
   it('does not revisit a module reachable by two paths', async () => {
     const message = await walk({
       'entry.js': { code: 'import "left.js";import "right.js"', importers: [], isEntry: true },
-      'left.js': { code: 'import "shared.js"', importers: ['entry.js'] },
-      'right.js': { code: 'import "shared.js"', importers: ['entry.js'] },
-      'shared.js': { code: 'import secret from "secret"', importers: ['left.js', 'right.js'] },
+      'left.js': {
+        code: 'import "shared.js"',
+        importers: ['entry.js'],
+      },
+      'right.js': {
+        code: 'import "shared.js"',
+        importers: ['entry.js'],
+      },
+      'shared.js': {
+        code: 'import secret from "secret"',
+        importers: ['left.js', 'right.js'],
+      },
     }, 'shared.js')
     expect(message).toContain('Trace:')
     expect(message).toContain('entry.js')
@@ -1473,19 +2061,30 @@ describe('trace mode (lazy) graph walking', () => {
   it('does not loop when two modules import each other', async () => {
     const message = await walk({
       'entry.js': { code: 'import "a.js"', importers: [], isEntry: true },
-      'a.js': { code: 'import "b.js"', importers: ['b.js', 'entry.js'] },
-      'b.js': { code: 'import secret from "secret"', importers: ['a.js'] },
+      'a.js': {
+        code: 'import "b.js"',
+        importers: ['b.js', 'entry.js'],
+      },
+      'b.js': {
+        code: 'import secret from "secret"',
+        importers: ['a.js'],
+      },
     }, 'b.js')
     expect(message).toContain('Not allowed')
     expect(message).toContain('entry.js')
   })
 
   it('stops at maxTraceDepth instead of walking forever', async () => {
-    const graph: Record<string, any> = { 'entry.js': { code: '', importers: [], isEntry: true } }
+    const graph: Record<string, any> = {
+      'entry.js': { code: '', importers: [], isEntry: true },
+    }
     let previous = 'entry.js'
     for (let i = 0; i < 8; i++) {
       const id = `m${i}.js`
-      graph[id] = { code: `import "${previous}"`, importers: [previous] }
+      graph[id] = {
+        code: `import "${previous}"`,
+        importers: [previous],
+      }
       previous = id
     }
     graph[previous].code = 'import secret from "secret"'
@@ -1497,8 +2096,14 @@ describe('trace mode (lazy) graph walking', () => {
   it('reports no chain when no entry is reachable', async () => {
     const message = await walk({
       'orphan-root.js': { code: 'import "mid.js"', importers: [] },
-      'mid.js': { code: 'import "leaf.js"', importers: ['orphan-root.js'] },
-      'leaf.js': { code: 'import secret from "secret"', importers: ['mid.js'] },
+      'mid.js': {
+        code: 'import "leaf.js"',
+        importers: ['orphan-root.js'],
+      },
+      'leaf.js': {
+        code: 'import secret from "secret"',
+        importers: ['mid.js'],
+      },
     }, 'leaf.js')
     expect(message).toContain('Not allowed')
     expect(message).not.toContain('(entry)')
@@ -1507,7 +2112,10 @@ describe('trace mode (lazy) graph walking', () => {
   it('annotates the specifier that resolves, not one that merely ends with it', async () => {
     const message = await walk({
       'entry.js': { code: 'import "./data.js"\nimport "./a.js"', importers: [], isEntry: true },
-      'a.js': { code: 'import secret from "secret"', importers: ['entry.js'] },
+      'a.js': {
+        code: 'import secret from "secret"',
+        importers: ['entry.js'],
+      },
     }, 'a.js')
     expect(message).toContain('import "./a.js"')
     expect(message).not.toContain('import "./data.js"')
@@ -1516,7 +2124,11 @@ describe('trace mode (lazy) graph walking', () => {
   it('follows a dynamic import when building the chain', async () => {
     const message = await walk({
       'entry.js': { code: 'export const p = import("mid.js")', importers: [], isEntry: true },
-      'mid.js': { code: 'import secret from "secret"', importers: [], dynamicImporters: ['entry.js'] },
+      'mid.js': {
+        code: 'import secret from "secret"',
+        importers: [],
+        dynamicImporters: ['entry.js'],
+      },
     }, 'mid.js')
     expect(message).toContain('Trace:')
     expect(message).toContain('entry.js')
@@ -1534,7 +2146,9 @@ describe('trace mode (lazy) graph walking', () => {
   it('reports without a snippet when the module has no code', async () => {
     const message = await walk({
       'entry.js': { importers: [], isEntry: true },
-      'opaque.js': { importers: ['entry.js'] },
+      'opaque.js': {
+        importers: ['entry.js'],
+      },
     }, 'opaque.js')
     expect(message).toContain('Not allowed')
     expect(message).not.toContain('Code:')
@@ -1546,7 +2160,10 @@ describe('trace mode (lazy) graph walking', () => {
     let reads = 0
     const graph: Record<string, any> = {
       'entry.js': { code: 'import "shared.js"', importers: [], isEntry: true },
-      'shared.js': { code: 'import a from "secret";import b from "other"', importers: ['entry.js'] },
+      'shared.js': {
+        code: 'import a from "secret";import b from "other"',
+        importers: ['entry.js'],
+      },
     }
     const ctx = {
       error,
@@ -1566,8 +2183,18 @@ describe('trace mode (lazy) graph walking', () => {
 
 describe('trace mode (lazy)', () => {
   it('reports under the same plugin name as eager mode', async () => {
-    const eager = await processTrace({ trace: true, patterns: [['secret']] }) as RollupError
-    const lazy = await processTrace({ trace: 'lazy', patterns: [['secret']] }) as RollupError
+    const eager = await processTrace({
+      trace: true,
+      patterns: [
+        ['secret'],
+      ],
+    }) as RollupError
+    const lazy = await processTrace({
+      trace: 'lazy',
+      patterns: [
+        ['secret'],
+      ],
+    }) as RollupError
     expect(eager.message.startsWith('[plugin impound]')).toBe(true)
     expect(lazy.message.startsWith('[plugin impound]')).toBe(true)
   })
@@ -1575,7 +2202,9 @@ describe('trace mode (lazy)', () => {
   it('builds the import chain from the bundler graph', async () => {
     const result = await processTrace({
       trace: 'lazy',
-      patterns: [['secret']],
+      patterns: [
+        ['secret'],
+      ],
     }) as RollupError
     expect(result.message).toContain('Trace:')
     expect(result.message).toContain('entry.js')
@@ -1585,7 +2214,9 @@ describe('trace mode (lazy)', () => {
   it('includes a code snippet pointing at the denied import', async () => {
     const result = await processTrace({
       trace: 'lazy',
-      patterns: [['secret']],
+      patterns: [
+        ['secret'],
+      ],
     }) as RollupError
     expect(result.message).toContain('Code:')
     expect(result.message).toContain('import secret from "secret"')
@@ -1595,7 +2226,13 @@ describe('trace mode (lazy)', () => {
   it('includes suggestions', async () => {
     const result = await processTrace({
       trace: 'lazy',
-      patterns: [['secret', 'Server-only import', ['Use a server function']]],
+      patterns: [
+        [
+          'secret',
+          'Server-only import',
+          ['Use a server function'],
+        ],
+      ],
     }) as RollupError
     expect(result.message).toContain('Suggestions:')
     expect(result.message).toContain('Use a server function')
@@ -1605,7 +2242,9 @@ describe('trace mode (lazy)', () => {
     const violations: ImpoundViolationInfo[] = []
     await processTrace({
       trace: 'lazy',
-      patterns: [['secret']],
+      patterns: [
+        ['secret'],
+      ],
       error: false,
       onViolation: (info) => { violations.push(info) },
     })
@@ -1620,7 +2259,9 @@ describe('trace mode (lazy)', () => {
     const violations: ImpoundViolationInfo[] = []
     await processTrace({
       trace: 'lazy',
-      patterns: [['secret']],
+      patterns: [
+        ['secret'],
+      ],
       error: false,
       onViolation: (info) => { violations.push(info) },
     })
@@ -1631,7 +2272,9 @@ describe('trace mode (lazy)', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const result = await processTrace({
       trace: 'lazy',
-      patterns: [['secret']],
+      patterns: [
+        ['secret'],
+      ],
       error: false,
       onViolation: () => false,
     })
@@ -1641,10 +2284,19 @@ describe('trace mode (lazy)', () => {
   })
 
   it('reports the plain message when the bundler exposes no module graph', async () => {
-    const plugins = ImpoundPlugin.rollup({ trace: 'lazy', patterns: [['secret', 'Not allowed']] })
-    const pluginArray = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.rollup({
+      trace: 'lazy',
+      patterns: [
+        ['secret', 'Not allowed'],
+      ],
+    })
+    const pluginArray = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const impoundPlugin = pluginArray.find(plugin => plugin.name === 'impound')!
-    await (impoundPlugin as any).resolveId.call({ error: () => {} }, 'secret', 'middle.js')
+    await (impoundPlugin as any).resolveId.call({
+      error: () => {},
+    }, 'secret', 'middle.js')
 
     // A webpack/rspack-shaped context: no getModuleInfo, no error.
     await expect((impoundPlugin as any).buildEnd.call({})).rejects.toThrow('Not allowed')
@@ -1652,15 +2304,28 @@ describe('trace mode (lazy)', () => {
 
   it('holds a repeated violation once, so a dev server does not accumulate it', async () => {
     const onViolation = vi.fn()
-    const plugins = ImpoundPlugin.rollup({ trace: 'lazy', patterns: [['secret', 'Not allowed']], error: false, onViolation })
-    const pluginArray = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.rollup({
+      trace: 'lazy',
+      patterns: [
+        ['secret', 'Not allowed'],
+      ],
+      error: false,
+      onViolation,
+    })
+    const pluginArray = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const impoundPlugin = pluginArray.find(plugin => plugin.name === 'impound')!
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
     for (let i = 0; i < 3; i++) {
-      await (impoundPlugin as any).resolveId.call({ error: () => {} }, 'secret', 'middle.js')
+      await (impoundPlugin as any).resolveId.call({
+        error: () => {},
+      }, 'secret', 'middle.js')
     }
-    await (impoundPlugin as any).buildEnd.call({ getModuleInfo: () => null })
+    await (impoundPlugin as any).buildEnd.call({
+      getModuleInfo: () => null,
+    })
 
     expect(onViolation).toHaveBeenCalledTimes(1)
     errorSpy.mockRestore()
@@ -1670,7 +2335,9 @@ describe('trace mode (lazy)', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const result = await processTrace({
       trace: 'lazy',
-      patterns: [['secret']],
+      patterns: [
+        ['secret'],
+      ],
       error: false,
       onViolation: () => false,
     })
@@ -1680,12 +2347,22 @@ describe('trace mode (lazy)', () => {
   })
 
   it('reports without a snippet when the importer has no matching import', async () => {
-    const plugins = ImpoundPlugin.rollup({ trace: 'lazy', patterns: [['secret', 'Not allowed']] })
-    const pluginArray = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.rollup({
+      trace: 'lazy',
+      patterns: [
+        ['secret', 'Not allowed'],
+      ],
+    })
+    const pluginArray = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const impoundPlugin = pluginArray.find(plugin => plugin.name === 'impound')!
     const error = vi.fn()
     // A bundler-generated importer: it holds the resolved import, but no source for it.
-    const ctx = { error, getModuleInfo: () => ({ code: 'export default 1', isEntry: true }) }
+    const ctx = {
+      error,
+      getModuleInfo: () => ({ code: 'export default 1', isEntry: true }),
+    }
 
     await (impoundPlugin as any).resolveId.call(ctx, 'secret', 'middle.js')
     await (impoundPlugin as any).buildEnd.call(ctx)
@@ -1695,8 +2372,15 @@ describe('trace mode (lazy)', () => {
   })
 
   it('holds violations until the graph is complete rather than reporting on resolve', async () => {
-    const plugins = ImpoundPlugin.rollup({ trace: 'lazy', patterns: [['secret', 'Not allowed']] })
-    const pluginArray = Array.isArray(plugins) ? plugins : [plugins]
+    const plugins = ImpoundPlugin.rollup({
+      trace: 'lazy',
+      patterns: [
+        ['secret', 'Not allowed'],
+      ],
+    })
+    const pluginArray = Array.isArray(plugins)
+      ? plugins
+      : [plugins]
     const impoundPlugin = pluginArray.find(plugin => plugin.name === 'impound')!
     const error = vi.fn()
 
@@ -1719,11 +2403,15 @@ async function buildWithTrace(files: Record<string, string>, libs: string[], opt
         {
           name: 'virtual-files',
           load: id => files[id],
-          resolveId: id => (id in files || libs.includes(id)) ? id : undefined,
+          resolveId: id => (id in files || libs.includes(id))
+            ? id
+            : undefined,
         },
         {
           name: 'lib-load',
-          load: id => libs.includes(id) ? 'export default "loaded"' : undefined,
+          load: id => libs.includes(id)
+            ? 'export default "loaded"'
+            : undefined,
         },
       ],
     })
@@ -1748,18 +2436,24 @@ async function getTraceViolation(code: string): Promise<ImpoundViolationInfo> {
   let violation: ImpoundViolationInfo | undefined
   const plugins = ImpoundPlugin.rollup({
     trace: true,
-    patterns: [['secret', 'Invalid import']],
+    patterns: [
+      ['secret', 'Invalid import'],
+    ],
     onViolation: (info) => {
       violation = info
       return false
     },
   })
-  const pluginArray = Array.isArray(plugins) ? plugins : [plugins]
+  const pluginArray = Array.isArray(plugins)
+    ? plugins
+    : [plugins]
   const impoundPlugin = pluginArray.find(plugin => plugin.name === 'impound')!
   const tracePlugin = pluginArray.find(plugin => plugin.name === 'impound:trace')!
 
   await (tracePlugin as any).transform.call({}, code, 'entry.js')
-  await (impoundPlugin as any).resolveId.call({ error: () => {} }, 'secret', 'entry.js')
+  await (impoundPlugin as any).resolveId.call({
+    error: () => {},
+  }, 'secret', 'entry.js')
 
   expect(violation).toBeDefined()
   return violation!
@@ -1775,13 +2469,21 @@ async function process(code: string, opts: ImpoundOptions, importer = 'entry.js'
         ImpoundPlugin.rollup(opts),
         {
           name: 'entry',
-          load: id => id === importer ? code : undefined,
-          resolveId: id => id === importer ? id : undefined,
+          load: id => id === importer
+            ? code
+            : undefined,
+          resolveId: id => id === importer
+            ? id
+            : undefined,
         },
         {
           name: 'lib-load',
-          load: id => libs.includes(id) ? 'export default "loaded"' : undefined,
-          resolveId: id => libs.includes(id) ? id : undefined,
+          load: id => libs.includes(id)
+            ? 'export default "loaded"'
+            : undefined,
+          resolveId: id => libs.includes(id)
+            ? id
+            : undefined,
         },
       ],
     })
@@ -1795,8 +2497,14 @@ async function process(code: string, opts: ImpoundOptions, importer = 'entry.js'
 
 describe('hook filters', () => {
   it('should only claim the proxy module in load', () => {
-    const rawPlugins = ImpoundPlugin.raw({ patterns: [['bar']] }, { framework: 'rollup', versions: {} })
-    const plugins = Array.isArray(rawPlugins) ? rawPlugins : [rawPlugins]
+    const rawPlugins = ImpoundPlugin.raw({
+      patterns: [
+        ['bar'],
+      ],
+    }, { framework: 'rollup', versions: {} })
+    const plugins = Array.isArray(rawPlugins)
+      ? rawPlugins
+      : [rawPlugins]
     const impoundPlugin = plugins.find(p => p.name === 'impound')!
 
     const loadFilter = (impoundPlugin.load as ObjectHook<any, LoadHookFilter>).filter!.id as RegExp
@@ -1806,23 +2514,41 @@ describe('hook filters', () => {
   })
 
   it('should leave other modules alone in load', () => {
-    const rawPlugins = ImpoundPlugin.raw({ patterns: [['bar']] }, { framework: 'rollup', versions: {} })
-    const plugins = Array.isArray(rawPlugins) ? rawPlugins : [rawPlugins]
+    const rawPlugins = ImpoundPlugin.raw({
+      patterns: [
+        ['bar'],
+      ],
+    }, { framework: 'rollup', versions: {} })
+    const plugins = Array.isArray(rawPlugins)
+      ? rawPlugins
+      : [rawPlugins]
     const impoundPlugin = plugins.find(p => p.name === 'impound')!
 
     expect((impoundPlugin.load as ObjectHook<any, LoadHookFilter>).handler.call({}, 'entry.js')).toBeUndefined()
   })
 
   it('should resolve the proxy module to itself', () => {
-    const rawPlugins = ImpoundPlugin.raw({ patterns: [['bar']] }, { framework: 'rollup', versions: {} })
-    const plugins = Array.isArray(rawPlugins) ? rawPlugins : [rawPlugins]
+    const rawPlugins = ImpoundPlugin.raw({
+      patterns: [
+        ['bar'],
+      ],
+    }, { framework: 'rollup', versions: {} })
+    const plugins = Array.isArray(rawPlugins)
+      ? rawPlugins
+      : [rawPlugins]
     const impoundPlugin = plugins.find(p => p.name === 'impound')!
 
     expect((impoundPlugin as any).resolveId.call({}, '\0impound:proxy', 'entry.js')).toBe('\0impound:proxy')
   })
 
   it('should only build a sourcemap for modules a matcher includes', async () => {
-    const plugins = ImpoundPlugin.rollup({ trace: true, include: [/src\//], patterns: [['bar']] }) as any[]
+    const plugins = ImpoundPlugin.rollup({
+      trace: true,
+      include: [/src\//],
+      patterns: [
+        ['bar'],
+      ],
+    }) as any[]
     const tracePlugin = plugins.find(p => p.name === 'impound:trace')!
 
     const getCombinedSourcemap = vi.fn(() => ({ mappings: '' }))
@@ -1835,8 +2561,15 @@ describe('hook filters', () => {
   })
 
   it('should not transform binary assets in trace mode', () => {
-    const rawPlugins = ImpoundPlugin.raw({ trace: true, patterns: [['bar']] }, { framework: 'rollup', versions: {} })
-    const plugins = Array.isArray(rawPlugins) ? rawPlugins : [rawPlugins]
+    const rawPlugins = ImpoundPlugin.raw({
+      trace: true,
+      patterns: [
+        ['bar'],
+      ],
+    }, { framework: 'rollup', versions: {} })
+    const plugins = Array.isArray(rawPlugins)
+      ? rawPlugins
+      : [rawPlugins]
     const tracePlugin = plugins.find(p => p.name === 'impound:trace')!
 
     const excludeFilter = ((tracePlugin.transform as ObjectHook<any, TransformHookFilter>).filter!.id as { exclude: RegExp }).exclude
@@ -1846,7 +2579,12 @@ describe('hook filters', () => {
   })
 
   it('should not transform binary assets via a converted adapter', async () => {
-    const plugins = ImpoundPlugin.rollup({ trace: true, patterns: [['bar']] }) as any[]
+    const plugins = ImpoundPlugin.rollup({
+      trace: true,
+      patterns: [
+        ['bar'],
+      ],
+    }) as any[]
     const tracePlugin = plugins.find(p => p.name === 'impound:trace')!
 
     const getCombinedSourcemap = vi.fn(() => ({ mappings: '' }))
@@ -1859,7 +2597,12 @@ describe('hook filters', () => {
   })
 
   it.each(['vite', 'rolldown'] as const)('should keep the binary asset filter on the %s adapter', (framework) => {
-    const plugins = ImpoundPlugin[framework]({ trace: true, patterns: [['bar']] }) as any[]
+    const plugins = ImpoundPlugin[framework]({
+      trace: true,
+      patterns: [
+        ['bar'],
+      ],
+    }) as any[]
     const tracePlugin = plugins.find(p => p.name === 'impound:trace')!
 
     const excludeFilter = (tracePlugin.transform as ObjectHook<any, TransformHookFilter>).filter!.id as { exclude: RegExp }

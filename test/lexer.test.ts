@@ -25,20 +25,48 @@ const files: Record<string, string> = {
 
 async function build(trace: boolean | 'lazy', extra: Record<string, string> = {}, opts: { error?: boolean } = {}) {
   parsed.length = 0
-  const all = { ...files, ...extra }
+  const all = {
+    ...files,
+    ...extra,
+  }
   try {
     const bundle = await rollup({
       input: 'entry.js',
       plugins: [
-        ImpoundPlugin.rollup({ trace, ...opts, patterns: [['secret', 'Denied']] }),
-        { name: 'files', resolveId: (id: string) => (id in all || id === 'secret') ? id : undefined, load: (id: string) => all[id] },
-        { name: 'lib', load: (id: string) => id === 'secret' ? 'export default 1' : undefined },
+        ImpoundPlugin.rollup({
+          trace,
+          ...opts,
+          patterns: [
+            ['secret', 'Denied'],
+          ],
+        }),
+        {
+          name: 'files',
+          resolveId: (id: string) => (id in all || id === 'secret')
+            ? id
+            : undefined,
+          load: (id: string) => all[id],
+        },
+        {
+          name: 'lib',
+          load: (id: string) => id === 'secret'
+            ? 'export default 1'
+            : undefined,
+        },
       ],
     })
     await bundle.generate({})
   }
-  catch (e) { return { parsed: [...parsed], error: (e as RollupError).message } }
-  return { parsed: [...parsed], error: undefined }
+  catch (e) {
+    return {
+      parsed: [...parsed],
+      error: (e as RollupError).message,
+    }
+  }
+  return {
+    parsed: [...parsed],
+    error: undefined,
+  }
 }
 
 describe('what reaches the lexer', () => {

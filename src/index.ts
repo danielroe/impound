@@ -146,7 +146,9 @@ interface ModuleSource {
 
 function stripQuery(id: string): string {
   const queryIndex = id.indexOf('?')
-  return queryIndex === -1 ? id : id.slice(0, queryIndex)
+  return queryIndex === -1
+    ? id
+    : id.slice(0, queryIndex)
 }
 
 interface PendingViolation {
@@ -212,7 +214,9 @@ function generateSnippet(code: string, line: number, column: number, context = 2
   for (let i = start; i < end; i++) {
     const lineNum = i + 1
     const gutter = String(lineNum).padStart(gutterWidth)
-    const marker = lineNum === line ? '>' : ' '
+    const marker = lineNum === line
+      ? '>'
+      : ' '
     result.push(`${marker} ${gutter} | ${lines[i]}`)
     if (lineNum === line) {
       result.push(`  ${' '.repeat(gutterWidth)} | ${' '.repeat(column)}^`)
@@ -235,7 +239,9 @@ function findImportLocation(
   }
   const importerBase = stripQuery(importer)
   for (const [specifier, specLoc] of imports) {
-    const resolved = RELATIVE_IMPORT_RE.test(specifier) ? join(importerBase, '..', specifier) : specifier
+    const resolved = RELATIVE_IMPORT_RE.test(specifier)
+      ? join(importerBase, '..', specifier)
+      : specifier
     let normalizedResolved = resolved
     if (cwd && isAbsolute(resolved)) {
       normalizedResolved = relative(cwd, resolved)
@@ -259,7 +265,9 @@ interface TraceGraph {
 function buildTrace(graph: TraceGraph, importer: string, maxDepth: number): ImpoundTraceStep[] {
   // `cameFrom` maps each visited ancestor to the module that imports it, so the chain is
   // rebuilt by walking forwards from whichever entry is reached.
-  const cameFrom = new Map<string, string | undefined>([[importer, undefined]])
+  const cameFrom = new Map<string, string | undefined>([
+    [importer, undefined],
+  ])
   const queue = [importer]
   const depths = [1]
   let found: string | undefined
@@ -291,7 +299,9 @@ function buildTrace(graph: TraceGraph, importer: string, maxDepth: number): Impo
   // A path that never reached an entry is a truncated middle, and its first step must
   // not be presented as the entry.
   if (found === undefined) {
-    return [{ file: importer }]
+    return [
+      { file: importer },
+    ]
   }
 
   const chain: string[] = []
@@ -301,7 +311,9 @@ function buildTrace(graph: TraceGraph, importer: string, maxDepth: number): Impo
 
   return chain.map((file, i) => {
     const next = chain[i + 1]
-    const edge = next === undefined ? undefined : graph.importOf(file, next)
+    const edge = next === undefined
+      ? undefined
+      : graph.importOf(file, next)
     if (!edge) {
       return { file }
     }
@@ -321,7 +333,9 @@ function eagerGraph(
   entries: Set<string>,
   cwd?: string,
 ): TraceGraph {
-  const normalize = (p: string) => isAbsolute(p) && cwd ? relative(cwd, p) : p
+  const normalize = (p: string) => isAbsolute(p) && cwd
+    ? relative(cwd, p)
+    : p
 
   const importersOf = new Map<string, string[]>()
   for (const [moduleId, imports] of resolvedImports) {
@@ -356,10 +370,18 @@ function eagerGraph(
 
 function formatTrace(trace: ImpoundTraceStep[], cwd?: string): string {
   return trace.map((step, i) => {
-    const file = cwd && isAbsolute(step.file) ? relative(cwd, step.file) : step.file
-    const loc = step.line != null ? `:${step.line}:${step.column}` : ''
-    const entry = i === 0 ? ' (entry)' : ''
-    const imp = step.import ? ` (import "${step.import}")` : ''
+    const file = cwd && isAbsolute(step.file)
+      ? relative(cwd, step.file)
+      : step.file
+    const loc = step.line != null
+      ? `:${step.line}:${step.column}`
+      : ''
+    const entry = i === 0
+      ? ' (entry)'
+      : ''
+    const imp = step.import
+      ? ` (import "${step.import}")`
+      : ''
     return `  ${i + 1}. ${file}${loc}${entry}${imp}`
   }).join('\n')
 }
@@ -399,7 +421,9 @@ function enrichAndReport(
             /* v8 ignore start -- originalPositionFor always returns column and source when line is non-null */
             snippetColumn = original.column ?? 0
             // Prefer original source content from the source map
-            const originalSource = original.source != null ? sourceContentFor(tracer, original.source) : null
+            const originalSource = original.source != null
+              ? sourceContentFor(tracer, original.source)
+              : null
             /* v8 ignore stop */
             if (originalSource != null) {
               snippetCode = originalSource
@@ -414,7 +438,11 @@ function enrichAndReport(
         }
       }
 
-      snippet = { text: generateSnippet(snippetCode, snippetLine, snippetColumn), line: snippetLine, column: snippetColumn }
+      snippet = {
+        text: generateSnippet(snippetCode, snippetLine, snippetColumn),
+        line: snippetLine,
+        column: snippetColumn,
+      }
     }
   }
 
@@ -448,7 +476,9 @@ function reportViolation(
     id,
     importer: relativeImporter,
     message,
-    trace: trace.length > 1 ? trace : undefined,
+    trace: trace.length > 1
+      ? trace
+      : undefined,
     snippet,
   }
 
@@ -531,7 +561,10 @@ function lazyGraph(
   return {
     parents(id) {
       const info = ctx.getModuleInfo(id)
-      return [...info?.importers || [], ...info?.dynamicImporters || []]
+      return [
+        ...info?.importers || [],
+        ...info?.dynamicImporters || [],
+      ]
     },
     isEntry: id => ctx.getModuleInfo(id)?.isEntry === true,
     importOf(file, next) {
@@ -539,9 +572,13 @@ function lazyGraph(
       if (!code) {
         return
       }
-      const nextRelative = isAbsolute(next) && cwd ? relative(cwd, next) : next
+      const nextRelative = isAbsolute(next) && cwd
+        ? relative(cwd, next)
+        : next
       for (const [specifier, loc] of lexImports(cache, file, code)) {
-        const resolved = RELATIVE_IMPORT_RE.test(specifier) ? join(stripQuery(file), '..', specifier) : specifier
+        const resolved = RELATIVE_IMPORT_RE.test(specifier)
+          ? join(stripQuery(file), '..', specifier)
+          : specifier
         // The suffix match needs a path boundary, or `./data.js` matches `a.js`.
         if (resolved === next || resolved === nextRelative || specifier === nextRelative || specifier.endsWith(`/${nextRelative}`)) {
           return { specifier, line: loc.line, column: loc.column }
@@ -630,7 +667,11 @@ async function enrichAndReportLazy(
     if (loc) {
       // Sourcemaps are only reachable inside a transform, so positions refer to the code
       // the bundler holds.
-      snippet = { text: generateSnippet(code, loc.line, loc.column), line: loc.line, column: loc.column }
+      snippet = {
+        text: generateSnippet(code, loc.line, loc.column),
+        line: loc.line,
+        column: loc.column,
+      }
     }
   }
 
@@ -638,11 +679,15 @@ async function enrichAndReportLazy(
 }
 
 export const ImpoundPlugin = createUnplugin<ImpoundOptions>((globalOptions) => {
-  const matchers = 'matchers' in globalOptions ? globalOptions.matchers : [globalOptions]
+  const matchers = 'matchers' in globalOptions
+    ? globalOptions.matchers
+    : [globalOptions]
   // 'eager' collects the graph during transform, 'lazy' reads the bundler's at buildEnd.
   const traceMode: 'off' | 'eager' | 'lazy' = globalOptions.trace === 'lazy'
     ? 'lazy'
-    : globalOptions.trace === true ? 'eager' : 'off'
+    : globalOptions.trace === true
+      ? 'eager'
+      : 'off'
   const traceEnabled = traceMode !== 'off'
   const maxTraceDepth = globalOptions.maxTraceDepth ?? 20
 
@@ -693,7 +738,9 @@ export const ImpoundPlugin = createUnplugin<ImpoundOptions>((globalOptions) => {
       ? createFilter(options.excludeFiles, undefined, { resolve: cwd })
       : undefined,
     // Deduplicate warnings only. Every denied request must still fail when error is enabled.
-    warnedMessages: options.error === false && options.warn !== 'always' ? new Set<string>() : undefined,
+    warnedMessages: options.error === false && options.warn !== 'always'
+      ? new Set<string>()
+      : undefined,
   }))
 
   function includes(matcher: MatcherState, id: string): boolean {
@@ -731,146 +778,164 @@ export const ImpoundPlugin = createUnplugin<ImpoundOptions>((globalOptions) => {
     return (cachedEagerGraph ??= eagerGraph(moduleImports, resolvedImports, entries, cwd))
   }
 
-  const plugins: UnpluginOptions[] = [{
-    name: 'impound',
-    enforce: 'pre' as const,
-    // Reports any violation still held once the build's graph is complete.
-    ...(traceEnabled ? { buildEnd: reportHeldViolations } : {}),
-    load: {
-      filter: { id: PROXY_ID_RE },
-      handler(id: string) {
-        if (id === PROXY_ID) {
+  const plugins: UnpluginOptions[] = [
+    {
+      name: 'impound',
+      enforce: 'pre' as const,
+      // Reports any violation still held once the build's graph is complete.
+      ...(traceEnabled
+        ? { buildEnd: reportHeldViolations }
+        : {}),
+      load: {
+        filter: { id: PROXY_ID_RE },
+        handler(id: string) {
+          if (id === PROXY_ID) {
           // Named imports from the proxy would fail the bundler's export check, and that
           // error names `impound:proxy` instead of the offending import. Rollup only:
           // rolldown, webpack, rspack and esbuild ignore `syntheticNamedExports`.
-          return { code: PROXY_CODE, syntheticNamedExports: 'default' } as unknown as string
+            return { code: PROXY_CODE, syntheticNamedExports: 'default' } as unknown as string
+          }
+        },
+      },
+      resolveId(this: UnpluginBuildContext & UnpluginContext, id: string, importer: string | undefined, resolveOptions?: { isEntry?: boolean }) {
+        if (id === PROXY_ID) {
+          return id
+        }
+        if (!importer) {
+          if (traceMode === 'eager' && resolveOptions?.isEntry) {
+            entries.add(id)
+            cachedEagerGraph = undefined
+          }
+          return
+        }
+
+        const rawId = id
+        // Lazily computed once per call and shared across matchers
+        let resolvedId: string | undefined
+        let relativeId: string | undefined
+        let relativeImporter: string | undefined
+
+        // The backwards walk crosses ancestors that no matcher includes, so every edge
+        // is recorded and not only those from included importers.
+        if (traceMode === 'eager') {
+          resolvedId = RELATIVE_IMPORT_RE.test(rawId)
+            ? join(stripQuery(importer), '..', rawId)
+            : rawId
+          relativeId = isAbsolute(resolvedId) && cwd
+            ? relative(cwd, resolvedId)
+            : resolvedId
+          let importerResolved = resolvedImports.get(importer)
+          if (!importerResolved) {
+            importerResolved = new Map()
+            resolvedImports.set(importer, importerResolved)
+          }
+          if (importerResolved.get(rawId) !== relativeId) {
+            importerResolved.set(rawId, relativeId)
+            cachedEagerGraph = undefined
+          }
+        }
+
+        for (const matcher of matcherStates) {
+          if (!includes(matcher, importer)) {
+            continue
+          }
+
+          resolvedId ??= RELATIVE_IMPORT_RE.test(rawId)
+            ? join(stripQuery(importer), '..', rawId)
+            : rawId
+
+          if (matcher.excludeFilter?.(resolvedId)) {
+            continue
+          }
+
+          relativeId ??= isAbsolute(resolvedId) && cwd
+            ? relative(cwd, resolvedId)
+            : resolvedId
+          const id = relativeId
+
+          if (relativeImporter === undefined) {
+            relativeImporter = relativeImporterCache.get(importer)
+            if (relativeImporter === undefined) {
+              relativeImporter = isAbsolute(importer) && cwd
+                ? relative(cwd, importer)
+                : importer
+              relativeImporterCache.set(importer, relativeImporter)
+            }
+          }
+
+          const { options, warnedMessages } = matcher
+          let matched = false
+          let formattedImporter: string | undefined
+
+          for (const [pattern, warning, suggestions] of options.patterns) {
+            const usesImport = pattern instanceof RegExp
+              ? pattern.test(id)
+              : typeof pattern === 'string'
+                ? pattern === id
+                : pattern(id, relativeImporter)
+
+            if (usesImport) {
+              formattedImporter ??= stripQuery(relativeImporter)
+              const baseMessage = `${typeof usesImport === 'string'
+                ? usesImport
+                : (warning || 'Invalid import')} [importing \`${id}\` from \`${formattedImporter}\`]`
+
+              if (traceEnabled) {
+                const useConsoleError = options.error === false
+                const violation: PendingViolation = {
+                  id,
+                  rawId,
+                  importer,
+                  relativeImporter,
+                  message: baseMessage,
+                  suggestions,
+                  options,
+                  // The lazy path reports from buildEnd and binds its own error there.
+                  errorFn: traceMode === 'lazy'
+                    ? undefined
+                    : (useConsoleError
+                        ? console.error
+                        : this.error.bind(this)),
+                  useConsoleError,
+                  warnedMessages,
+                }
+
+                if (traceMode === 'eager' && moduleImports.has(importer)) {
+                  enrichAndReport(violation, moduleImports, moduleSources, getEagerGraph(), maxTraceDepth, cwd, warnedMessages)
+                }
+                else {
+                // Held until the importer is transformed (eager) or the graph is
+                // complete (lazy).
+                  hold(importer, violation)
+                }
+              }
+              else {
+                let message = baseMessage
+                if (suggestions?.length) {
+                  message += `\n\nSuggestions:\n${suggestions.map(s => `  - ${s}`).join('\n')}`
+                }
+                if (options.onViolation?.({ id, importer: relativeImporter, message }) === false) {
+                  continue
+                }
+                if (!warnedMessages || !warnedMessages.has(message)) {
+                  warnedMessages?.add(message)
+                  const logError = options.error === false
+                    ? console.error
+                    : this.error.bind(this)
+                  logError(message)
+                }
+              }
+              matched = true
+            }
+          }
+
+          if (matched) {
+            return PROXY_ID
+          }
         }
       },
     },
-    resolveId(this: UnpluginBuildContext & UnpluginContext, id: string, importer: string | undefined, resolveOptions?: { isEntry?: boolean }) {
-      if (id === PROXY_ID) {
-        return id
-      }
-      if (!importer) {
-        if (traceMode === 'eager' && resolveOptions?.isEntry) {
-          entries.add(id)
-          cachedEagerGraph = undefined
-        }
-        return
-      }
-
-      const rawId = id
-      // Lazily computed once per call and shared across matchers
-      let resolvedId: string | undefined
-      let relativeId: string | undefined
-      let relativeImporter: string | undefined
-
-      // The backwards walk crosses ancestors that no matcher includes, so every edge
-      // is recorded and not only those from included importers.
-      if (traceMode === 'eager') {
-        resolvedId = RELATIVE_IMPORT_RE.test(rawId)
-          ? join(stripQuery(importer), '..', rawId)
-          : rawId
-        relativeId = isAbsolute(resolvedId) && cwd ? relative(cwd, resolvedId) : resolvedId
-        let importerResolved = resolvedImports.get(importer)
-        if (!importerResolved) {
-          importerResolved = new Map()
-          resolvedImports.set(importer, importerResolved)
-        }
-        if (importerResolved.get(rawId) !== relativeId) {
-          importerResolved.set(rawId, relativeId)
-          cachedEagerGraph = undefined
-        }
-      }
-
-      for (const matcher of matcherStates) {
-        if (!includes(matcher, importer)) {
-          continue
-        }
-
-        resolvedId ??= RELATIVE_IMPORT_RE.test(rawId)
-          ? join(stripQuery(importer), '..', rawId)
-          : rawId
-
-        if (matcher.excludeFilter?.(resolvedId)) {
-          continue
-        }
-
-        relativeId ??= isAbsolute(resolvedId) && cwd ? relative(cwd, resolvedId) : resolvedId
-        const id = relativeId
-
-        if (relativeImporter === undefined) {
-          relativeImporter = relativeImporterCache.get(importer)
-          if (relativeImporter === undefined) {
-            relativeImporter = isAbsolute(importer) && cwd ? relative(cwd, importer) : importer
-            relativeImporterCache.set(importer, relativeImporter)
-          }
-        }
-
-        const { options, warnedMessages } = matcher
-        let matched = false
-        let formattedImporter: string | undefined
-
-        for (const [pattern, warning, suggestions] of options.patterns) {
-          const usesImport = pattern instanceof RegExp
-            ? pattern.test(id)
-            : typeof pattern === 'string'
-              ? pattern === id
-              : pattern(id, relativeImporter)
-
-          if (usesImport) {
-            formattedImporter ??= stripQuery(relativeImporter)
-            const baseMessage = `${typeof usesImport === 'string' ? usesImport : (warning || 'Invalid import')} [importing \`${id}\` from \`${formattedImporter}\`]`
-
-            if (traceEnabled) {
-              const useConsoleError = options.error === false
-              const violation: PendingViolation = {
-                id,
-                rawId,
-                importer,
-                relativeImporter,
-                message: baseMessage,
-                suggestions,
-                options,
-                // The lazy path reports from buildEnd and binds its own error there.
-                errorFn: traceMode === 'lazy' ? undefined : (useConsoleError ? console.error : this.error.bind(this)),
-                useConsoleError,
-                warnedMessages,
-              }
-
-              if (traceMode === 'eager' && moduleImports.has(importer)) {
-                enrichAndReport(violation, moduleImports, moduleSources, getEagerGraph(), maxTraceDepth, cwd, warnedMessages)
-              }
-              else {
-                // Held until the importer is transformed (eager) or the graph is
-                // complete (lazy).
-                hold(importer, violation)
-              }
-            }
-            else {
-              let message = baseMessage
-              if (suggestions?.length) {
-                message += `\n\nSuggestions:\n${suggestions.map(s => `  - ${s}`).join('\n')}`
-              }
-              if (options.onViolation?.({ id, importer: relativeImporter, message }) === false) {
-                continue
-              }
-              if (!warnedMessages || !warnedMessages.has(message)) {
-                warnedMessages?.add(message)
-                const logError = options.error === false ? console.error : this.error.bind(this)
-                logError(message)
-              }
-            }
-            matched = true
-          }
-        }
-
-        if (matched) {
-          return PROXY_ID
-        }
-      }
-    },
-  }]
+  ]
 
   if (traceMode === 'eager') {
     function registerModule(code: string, id: string, getCombinedSourcemap?: () => unknown): void {
@@ -908,7 +973,9 @@ export const ImpoundPlugin = createUnplugin<ImpoundOptions>((globalOptions) => {
         importMap = new Map()
       }
 
-      const source: ModuleSource | undefined = tracked ? { code, originalCode, sourceMap } : undefined
+      const source: ModuleSource | undefined = tracked
+        ? { code, originalCode, sourceMap }
+        : undefined
       const register = (key: string) => {
         moduleImports.set(key, importMap)
         if (source) {
@@ -938,8 +1005,15 @@ export const ImpoundPlugin = createUnplugin<ImpoundOptions>((globalOptions) => {
 
       // Flush violations that were waiting for this module's transform, under every id
       // form resolveId may have keyed them by.
-      const relativeId = isAbsolute(id) && cwd ? relative(cwd, id) : id
-      const candidateKeys = new Set([id, relativeId, bareId, stripQuery(relativeId)])
+      const relativeId = isAbsolute(id) && cwd
+        ? relative(cwd, id)
+        : id
+      const candidateKeys = new Set([
+        id,
+        relativeId,
+        bareId,
+        stripQuery(relativeId),
+      ])
       for (const key of candidateKeys) {
         const pending = pendingViolations.get(key)
         if (pending) {
@@ -970,7 +1044,9 @@ export const ImpoundPlugin = createUnplugin<ImpoundOptions>((globalOptions) => {
 
     const filteredTransformWithSourceMap = {
       transform: {
-        filter: { id: { exclude: BINARY_ASSET_RE } },
+        filter: {
+          id: { exclude: BINARY_ASSET_RE },
+        },
         handler: transformWithSourceMap.transform,
       },
     }
@@ -978,7 +1054,9 @@ export const ImpoundPlugin = createUnplugin<ImpoundOptions>((globalOptions) => {
     const tracePlugin: UnpluginOptions = {
       name: 'impound:trace',
       transform: {
-        filter: { id: { exclude: BINARY_ASSET_RE } },
+        filter: {
+          id: { exclude: BINARY_ASSET_RE },
+        },
         handler: traceTransform,
       },
       rollup: transformWithSourceMap,
@@ -1029,7 +1107,9 @@ export const ImpoundPlugin = createUnplugin<ImpoundOptions>((globalOptions) => {
       }
       else {
         // esbuild exposes no module graph, so there is no chain or snippet to add.
-        reportViolation(violation, [{ file: violation.relativeImporter }], undefined, cwd, errorFn, violation.warnedMessages)
+        reportViolation(violation, [
+          { file: violation.relativeImporter },
+        ], undefined, cwd, errorFn, violation.warnedMessages)
       }
     }
   }
