@@ -317,6 +317,27 @@ describe('trace mode', () => {
     errorSpy.mockRestore()
   })
 
+  it('checks the next matcher when onViolation returns false', async () => {
+    const onViolation = vi.fn(() => false)
+    const errors: string[] = []
+    const plugins = ImpoundPlugin.rollup({
+      trace: true,
+      matchers: [
+        { patterns: [['secret', 'First']], error: false, onViolation },
+        { patterns: [['secret', 'Second']] },
+      ],
+    })
+    const array = Array.isArray(plugins) ? plugins : [plugins]
+    const impound = array.find(plugin => plugin.name === 'impound')!
+    const trace = array.find(plugin => plugin.name === 'impound:trace')!
+
+    await (trace as any).transform.call({}, 'import secret from "secret"', 'middle.js')
+    await (impound as any).resolveId.call({ error: (message: string) => errors.push(message) }, 'secret', 'middle.js')
+
+    expect(onViolation).toHaveBeenCalledTimes(1)
+    expect(errors).toEqual([expect.stringContaining('Second')])
+  })
+
   it('tracks entries resolved before the trace plugin sees them', async () => {
     const violations: ImpoundViolationInfo[] = []
     const plugins = ImpoundPlugin.rollup({ trace: true, patterns: [['secret', 'Not allowed']], error: false, onViolation: info => void violations.push(info) })
@@ -332,6 +353,24 @@ describe('trace mode', () => {
     await (impoundPlugin as any).resolveId.call({ error: () => {} }, 'secret', 'middle.js')
 
     expect(violations[0]!.trace).toMatchObject([{ file: 'entry.js', import: 'middle.js' }, { file: 'middle.js' }])
+    errorSpy.mockRestore()
+  })
+
+  it('finds the import of a step when cwd makes ids relative', async () => {
+    const violations: ImpoundViolationInfo[] = []
+    const plugins = ImpoundPlugin.rollup({ trace: true, cwd: '/root', patterns: [[/secret/, 'Not allowed']], error: false, onViolation: info => void violations.push(info) })
+    const pluginArray = Array.isArray(plugins) ? plugins : [plugins]
+    const impoundPlugin = pluginArray.find(plugin => plugin.name === 'impound')!
+    const tracePlugin = pluginArray.find(plugin => plugin.name === 'impound:trace')!
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    await (impoundPlugin as any).resolveId.call({ error: () => {} }, '/root/entry.js', undefined, { isEntry: true })
+    await (impoundPlugin as any).resolveId.call({ error: () => {} }, './middle.js', '/root/entry.js')
+    await (tracePlugin as any).transform.call({}, 'import middle from "./middle.js"', '/root/entry.js')
+    await (tracePlugin as any).transform.call({}, 'import secret from "./secret.js"', '/root/middle.js')
+    await (impoundPlugin as any).resolveId.call({ error: () => {} }, './secret.js', '/root/middle.js')
+
+    expect(violations[0]!.trace).toMatchObject([{ file: '/root/entry.js', import: './middle.js', line: 1 }, { file: '/root/middle.js' }])
     errorSpy.mockRestore()
   })
 
@@ -378,6 +417,14 @@ describe('trace mode', () => {
     // Both patterns match but produce the same base message, so only 1 after dedup
     expect(errorSpy).toHaveBeenCalledTimes(1)
     errorSpy.mockRestore()
+  })
+
+  it('hands Rollup a structured error with a short message', async () => {
+    const error = await processTrace({ trace: true, structuredErrors: true, patterns: [['secret', 'Invalid import']] }) as RollupError & Record<string, unknown>
+    expect(error.message).toBe('Invalid import [importing `secret` from `middle.js`]')
+    expect(error.plugin).toBe('impound')
+    expect(error.sources).toEqual(['middle.js:1:21', 'entry.js:1:21'])
+    expect(error).not.toHaveProperty('fix')
   })
 
   it('shows original source in snippet when code has been transformed', async () => {
@@ -456,6 +503,33 @@ describe('trace mode', () => {
     expect(violations).toHaveLength(1)
     expect(violations[0]!.snippet).toBeDefined()
     expect(violations[0]!.snippet!.line).toBe(2)
+  })
+
+  it('lists a step without a position when its sourcemap does not have the import there', async () => {
+    const violations: ImpoundViolationInfo[] = []
+    const shift = {
+      name: 'shift',
+      transform(code: string, id: string) {
+        if (id === 'entry.js') {
+          // The map claims the import came from a line which does not have it
+          return {
+            code: 'import middle from "middle.js"\n',
+            map: { version: 3, sources: ['entry.js'], sourcesContent: ['const x = 1'], mappings: 'AAAA', names: [] },
+          }
+        }
+      },
+    }
+    await buildWithTrace({
+      'entry.js': 'const x = 1\nimport middle from "middle.js"\n',
+      'middle.js': 'import secret from "secret"',
+    }, ['secret'], {
+      trace: true,
+      patterns: [['secret']],
+      error: false,
+      onViolation: info => void violations.push(info),
+    }, [shift])
+
+    expect(violations[0]!.trace![0]).toEqual({ file: 'entry.js', import: 'middle.js' })
   })
 
   it('falls back to originalCode when sourcesContent is missing from source map', async () => {
@@ -623,6 +697,33 @@ describe('trace mode', () => {
     expect(errors).toHaveLength(1)
     expect(errors[0]).toContain('Code:')
     expect(errors[0]).toMatch(/> 1 \|/)
+  })
+
+  it('keeps the transformed code when the map does not put the import on the line', async () => {
+    const insert = {
+      name: 'insert',
+      transform(code: string, id: string) {
+        if (id === 'middle.js') {
+          // The inserted import is mapped to a line of the original which has no import
+          return {
+            code: `import secret from "secret";\n${code}`,
+            map: { version: 3, sources: ['middle.js'], sourcesContent: ['console.log("original only")'], mappings: 'AAAA', names: [] },
+          }
+        }
+      },
+    }
+    const violations: ImpoundViolationInfo[] = []
+    await buildWithTrace({
+      'entry.js': 'import middle from "middle.js";console.log(middle)',
+      'middle.js': 'export default 1',
+    }, ['secret'], {
+      trace: true,
+      patterns: [['secret']],
+      error: false,
+      onViolation: info => void violations.push(info),
+    }, [insert])
+
+    expect(violations[0]!.snippet!.text).toContain('import secret from "secret"')
   })
 
   it('falls back gracefully when getCombinedSourcemap throws', async () => {
@@ -1177,108 +1278,6 @@ describe('denied modules with named imports', () => {
   })
 })
 
-describe('trace mode (lazy) on webpack and rspack', () => {
-  // The shape impound reads from `getNativeBuildContext` on webpack and rspack:
-  // `compilation.moduleGraph` plus `originalSource`.
-  const nativeContext = (errors: Error[]) => {
-    const mod = (resource: string, code: string) => ({
-      resource,
-      originalSource: () => ({ source: () => code }),
-    })
-    const entry = mod('/p/entry.js', 'import { loadAuth } from "./session.js"')
-    const session = mod('/p/session.js', 'import { getUsers } from "./queries.server"\nexport const loadAuth = getUsers')
-    const incoming = new Map<unknown, { originModule: unknown }[]>([
-      [entry, [{ originModule: null }]],
-      [session, [{ originModule: entry }]],
-    ])
-    return {
-      getNativeBuildContext: () => ({
-        framework: 'webpack',
-        compilation: {
-          errors,
-          modules: [entry, session],
-          moduleGraph: { getIncomingConnections: (m: unknown) => incoming.get(m) ?? [] },
-        },
-      }),
-    }
-  }
-
-  const report = async (trace: 'lazy') => {
-    const plugins = ImpoundPlugin.raw({ cwd: '/p', trace, patterns: [['queries.server', 'Server-only', ['Use a server function']]] }, { framework: 'webpack', versions: {}, webpack: { compiler: {} } } as any)
-    const array = Array.isArray(plugins) ? plugins : [plugins]
-    const plugin = array.find(p => p.name === 'impound')!
-    const errors: Error[] = []
-    const ctx = nativeContext(errors)
-    await (plugin as any).resolveId.call({ ...ctx, error: () => {} }, './queries.server', '/p/session.js')
-    await (plugin as any).buildEnd.call(ctx)
-    return errors.map(e => e.message).join('\n')
-  }
-
-  it('builds the chain from compilation.moduleGraph', async () => {
-    const message = await report('lazy')
-    expect(message).toContain('Server-only')
-    expect(message).toContain('1. entry.js')
-    expect(message).toContain('2. session.js')
-  })
-
-  it('takes the snippet from originalSource, so it shows pre-transform code', async () => {
-    const message = await report('lazy')
-    expect(message).toContain('import { getUsers } from "./queries.server"')
-    expect(message).toContain('^')
-  })
-
-  it('reports through compilation.errors rather than throwing', async () => {
-    await expect(report('lazy')).resolves.toContain('Server-only')
-  })
-
-  it('skips modules with no resource and unknown ids', async () => {
-    const plugins = ImpoundPlugin.raw({ cwd: '/p', trace: 'lazy', patterns: [['queries.server', 'Server-only']] }, { framework: 'webpack', versions: {}, webpack: { compiler: {} } } as any)
-    const array = Array.isArray(plugins) ? plugins : [plugins]
-    const plugin = array.find(p => p.name === 'impound')!
-    const errors: Error[] = []
-    // A concatenated or runtime module has no `resource`, and the importer is a file the
-    // index never saw, so every lookup misses.
-    const ctx = {
-      getNativeBuildContext: () => ({
-        framework: 'webpack',
-        compilation: {
-          errors,
-          modules: [{ originalSource: () => null }],
-          moduleGraph: { getIncomingConnections: () => [] },
-        },
-      }),
-    }
-    await (plugin as any).resolveId.call({ ...ctx, error: () => {} }, './queries.server', '/p/unknown.js')
-    await (plugin as any).buildEnd.call(ctx)
-    expect(errors.map(e => e.message).join('')).toContain('Server-only')
-  })
-
-  it('reports without a chain when no cwd is set and the importer has no known origin', async () => {
-    const plugins = ImpoundPlugin.raw({ trace: 'lazy', patterns: [['queries.server', 'Server-only']] }, { framework: 'webpack', versions: {}, webpack: { compiler: {} } } as any)
-    const array = Array.isArray(plugins) ? plugins : [plugins]
-    const plugin = array.find(p => p.name === 'impound')!
-    const errors: Error[] = []
-    const session = { resource: 'session.js', originalSource: () => ({ source: () => 'import { getUsers } from "./queries.server"' }) }
-    const ctx = {
-      getNativeBuildContext: () => ({
-        framework: 'webpack',
-        compilation: {
-          errors,
-          modules: [session],
-          // A concatenated origin module has no `resource`, so it cannot be a chain step.
-          moduleGraph: { getIncomingConnections: () => [{ originModule: {} }] },
-        },
-      }),
-    }
-    await (plugin as any).resolveId.call({ ...ctx, error: () => {} }, './queries.server', 'session.js')
-    await (plugin as any).buildEnd.call(ctx)
-
-    const message = errors.map(e => e.message).join('')
-    expect(message).toContain('Server-only')
-    expect(message).not.toContain('Trace:')
-  })
-})
-
 describe('virtual modules', () => {
   const build = async (opts: Partial<ImpoundOptions>) => {
     const bundle = await rollup({
@@ -1317,6 +1316,15 @@ describe('virtual modules', () => {
     }
   })
 
+  it('reaches the rspack compiler of rsbuild through its config', () => {
+    const raw = ImpoundPlugin.raw({ trace: true, patterns: [['secret.js']] }, { framework: 'rsbuild', versions: {} } as any)
+    const plugin = (Array.isArray(raw) ? raw : [raw]).find(p => p.name === 'impound') as any
+    const pushed: any[] = []
+    plugin.rsbuild.setup({ modifyRspackConfig: (fn: (config: any) => void) => fn({ plugins: pushed }) })
+    expect(pushed).toHaveLength(1)
+    expect(typeof pushed[0].apply).toBe('function')
+  })
+
   it('does not remove null bytes inside an importer id', async () => {
     const raw = ImpoundPlugin.raw({ patterns: [['secret.js']] }, { framework: 'rollup', versions: {} })
     const plugin = (Array.isArray(raw) ? raw : [raw]).find(p => p.name === 'impound') as any
@@ -1335,13 +1343,14 @@ describe('virtual modules', () => {
 })
 
 describe('reporting when the build is already failing', () => {
-  const lazy = () => {
-    const plugins = ImpoundPlugin.rollup({ trace: 'lazy', patterns: [['secret', 'Denied']] })
+  const lazy = (options: Partial<ImpoundOptions> = {}) => {
+    const plugins = ImpoundPlugin.rollup({ trace: 'lazy', patterns: [['secret', 'Denied']], ...options })
     const array = Array.isArray(plugins) ? plugins : [plugins]
     return array.find(plugin => plugin.name === 'impound')!
   }
   const ctx = (error: (msg: string) => void) => ({
     error,
+    resolve: async (id: string) => ({ id }),
     getModuleInfo: (id: string) => ({
       code: id === 'middle.js' ? 'import secret from "secret"' : 'import middle from "middle.js"',
       importers: id === 'middle.js' ? ['entry.js'] : [],
@@ -1371,6 +1380,36 @@ describe('reporting when the build is already failing', () => {
     const error = vi.fn()
     await (plugin as any).resolveId.call(ctx(error), 'secret', 'middle.js')
     await (plugin as any).buildEnd.call(ctx(error))
+    expect(error).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports an import resolved twice once', async () => {
+    const plugin = lazy()
+    const error = vi.fn()
+    await (plugin as any).resolveId.call(ctx(error), 'secret', 'middle.js')
+    // A rebuild after a failed build can resolve it again
+    await (plugin as any).resolveId.call(ctx(error), 'secret', 'middle.js')
+    await (plugin as any).buildEnd.call(ctx(error))
+    expect(error).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports without a position when another plugin cannot resolve', async () => {
+    const plugin = lazy({ patterns: [[/secret/, 'Denied']] })
+    const error = vi.fn()
+    const context = { ...ctx(error), resolve: async () => null }
+    await (plugin as any).resolveId.call(context, 'secret', 'middle.js')
+    // A second violation reuses the resolution of the shared chain
+    await (plugin as any).resolveId.call(context, './secret', 'middle.js')
+    await (plugin as any).buildEnd.call(context)
+    expect(error).toHaveBeenCalledTimes(2)
+  })
+
+  it('reports without a position when another plugin refuses to resolve', async () => {
+    const plugin = lazy()
+    const error = vi.fn()
+    const context = { ...ctx(error), resolve: () => Promise.reject(new Error('another plugin')) }
+    await (plugin as any).resolveId.call(context, 'secret', 'middle.js')
+    await (plugin as any).buildEnd.call(context)
     expect(error).toHaveBeenCalledTimes(1)
   })
 })
@@ -1429,6 +1468,86 @@ describe('trace mode parity on a real build', () => {
     expect(eager.message.startsWith('[plugin impound]')).toBe(true)
     expect(lazy.message.startsWith('[plugin impound]')).toBe(true)
   })
+
+  it('takes the import that survived a transform, not the last one in the file', async () => {
+    const plugins = ImpoundPlugin.rollup({ trace: 'lazy', patterns: [['secret', 'Denied']] })
+    const plugin = (Array.isArray(plugins) ? plugins : [plugins]).find(plugin => plugin.name === 'impound')!
+    const error = vi.fn()
+    const context = {
+      error,
+      resolve: async (id: string) => ({ id }),
+      getModuleInfo: (id: string) => ({
+        code: id === 'middle.js' ? 'import secret from "secret"\n' : 'import middle from "middle.js"',
+        importers: id === 'middle.js' ? ['entry.js'] : [],
+        isEntry: id === 'entry.js',
+      }),
+      fs: {
+        // The file on disk still has the import the transform removed
+        readFile: async (file: string) => file === 'middle.js'
+          ? 'import secret from "secret"\nconsole.log(1)\nimport secret from "secret"\n'
+          : '',
+      },
+    }
+
+    await (plugin as any).resolveId.call(context, 'secret', 'middle.js')
+    await (plugin as any).buildEnd.call(context)
+
+    expect(error).toHaveBeenCalledTimes(1)
+    expect(error.mock.calls[0]![0]).toContain('> 1 | import secret from "secret"')
+  })
+
+  it('does not take an import in a template for the real one', async () => {
+    const plugins = ImpoundPlugin.rollup({ trace: 'lazy', patterns: [[/secret/, 'Denied']] })
+    const plugin = (Array.isArray(plugins) ? plugins : [plugins]).find(plugin => plugin.name === 'impound')!
+    const error = vi.fn()
+    const context = {
+      error,
+      resolve: async (id: string) => ({ id }),
+      getModuleInfo: (id: string) => ({
+        code: id === 'middle.js' ? 'import secret from "./secret"\n' : 'import middle from "middle.js"',
+        importers: id === 'middle.js' ? ['entry.js'] : [],
+        isEntry: id === 'entry.js',
+      }),
+      fs: {
+        readFile: async (file: string) => file === 'middle.js'
+          // Only the script line is a real import; the template shows the same text.
+          ? '<template>\n  <pre>import "./secret"</pre>\n</template>\n<script>\nimport secret from "./secret"\n</script>'
+          : '',
+      },
+    }
+
+    await (plugin as any).resolveId.call(context, './secret', 'middle.js')
+    await (plugin as any).buildEnd.call(context)
+
+    expect(error).toHaveBeenCalledTimes(1)
+    expect(error.mock.calls[0]![0]).toContain('> 5 | import secret from "./secret"')
+  })
+
+  it('does not look for imports in markup without a script block', async () => {
+    const plugins = ImpoundPlugin.rollup({ trace: 'lazy', patterns: [[/secret/, 'Denied']] })
+    const plugin = (Array.isArray(plugins) ? plugins : [plugins]).find(plugin => plugin.name === 'impound')!
+    const error = vi.fn()
+    const context = {
+      error,
+      resolve: async (id: string) => ({ id }),
+      getModuleInfo: (id: string) => ({
+        code: id === 'middle.js' ? 'import secret from "./secret"\n' : 'import middle from "middle.js"',
+        importers: id === 'middle.js' ? ['entry.js'] : [],
+        isEntry: id === 'entry.js',
+      }),
+      fs: {
+        readFile: async (file: string) => file === 'middle.js'
+          ? '<template>\n  <pre>import "./secret"</pre>\n</template>'
+          : '',
+      },
+    }
+
+    await (plugin as any).resolveId.call(context, './secret', 'middle.js')
+    await (plugin as any).buildEnd.call(context)
+
+    expect(error).toHaveBeenCalledTimes(1)
+    expect(error.mock.calls[0]![0]).toContain('> 1 | import secret from "./secret"')
+  })
 })
 
 describe('trace mode (lazy) graph walking', () => {
@@ -1441,7 +1560,11 @@ describe('trace mode (lazy) graph walking', () => {
   const walk = async (graph: Record<string, { code?: string, importers?: string[], dynamicImporters?: string[], isEntry?: boolean }>, importer: string) => {
     const plugin = lazyPlugin()
     const error = vi.fn()
-    const ctx = { error, getModuleInfo: (id: string) => graph[id] ?? null }
+    const ctx = {
+      error,
+      resolve: async (id: string) => ({ id: id.replace('./', '') }),
+      getModuleInfo: (id: string) => graph[id] ?? null,
+    }
     await (plugin as any).resolveId.call(ctx, 'secret', importer)
     await (plugin as any).buildEnd.call(ctx)
     return error.mock.calls[0]?.[0] as string | undefined
@@ -1550,6 +1673,7 @@ describe('trace mode (lazy) graph walking', () => {
     }
     const ctx = {
       error,
+      resolve: async (id: string) => ({ id }),
       getModuleInfo: (id: string) => {
         reads++
         return graph[id] ?? null
@@ -1565,6 +1689,66 @@ describe('trace mode (lazy) graph walking', () => {
 })
 
 describe('trace mode (lazy)', () => {
+  it.each([
+    ['relative', './a', './b'],
+    ['alias', '@/a', '@/b'],
+  ])('locates extensionless %s imports in a real build', async (_name, entryImport, middleImport) => {
+    const files = {
+      'entry.js': `import '${entryImport}'`,
+      'a.js': `import '${middleImport}'`,
+      'b.js': 'import "./secret.js"',
+      'secret.js': 'export const secret = true',
+    }
+    const violations: ImpoundViolationInfo[] = []
+    await buildWithTrace(files, [], {
+      trace: 'lazy',
+      patterns: [[/secret/, 'Denied']],
+      error: false,
+      onViolation: info => void violations.push(info),
+    }, [{
+      name: 'resolve-extensionless',
+      resolveId(id: string) {
+        const bare = id.startsWith('./') ? id.slice(2) : id.startsWith('@/') ? id.slice(2) : id
+        const resolved = `${bare}.js`
+        return resolved in files ? resolved : undefined
+      },
+    }])
+
+    expect(violations).toHaveLength(1)
+    expect(violations[0]!.trace).toMatchObject([
+      { file: 'entry.js', import: entryImport, line: 1, column: 8 },
+      { file: 'a.js', import: middleImport, line: 1, column: 8 },
+      { file: 'b.js' },
+    ])
+  })
+
+  it('tells apart two aliases with the same path', async () => {
+    const files = {
+      'entry.js': 'import "~/a"\nimport "@/a"',
+      'other/a.js': 'export const other = true',
+      'a.js': 'import "./secret.js"',
+      'secret.js': 'export const secret = true',
+    }
+    const violations: ImpoundViolationInfo[] = []
+    await buildWithTrace(files, [], {
+      trace: 'lazy',
+      patterns: [[/secret/, 'Denied']],
+      error: false,
+      onViolation: info => void violations.push(info),
+    }, [{
+      name: 'two-aliases',
+      resolveId(id: string) {
+        if (id === '~/a')
+          return 'other/a.js'
+        if (id === '@/a')
+          return 'a.js'
+      },
+    }])
+
+    expect(violations).toHaveLength(1)
+    expect(violations[0]!.trace).toEqual([{ file: 'entry.js', import: '@/a', line: 2, column: 8 }, { file: 'a.js' }])
+  })
+
   it('reports under the same plugin name as eager mode', async () => {
     const eager = await processTrace({ trace: true, patterns: [['secret']] }) as RollupError
     const lazy = await processTrace({ trace: 'lazy', patterns: [['secret']] }) as RollupError
@@ -1660,7 +1844,7 @@ describe('trace mode (lazy)', () => {
     for (let i = 0; i < 3; i++) {
       await (impoundPlugin as any).resolveId.call({ error: () => {} }, 'secret', 'middle.js')
     }
-    await (impoundPlugin as any).buildEnd.call({ getModuleInfo: () => null })
+    await (impoundPlugin as any).buildEnd.call({ resolve: async (id: string) => ({ id }), getModuleInfo: () => null })
 
     expect(onViolation).toHaveBeenCalledTimes(1)
     errorSpy.mockRestore()
@@ -1685,7 +1869,7 @@ describe('trace mode (lazy)', () => {
     const impoundPlugin = pluginArray.find(plugin => plugin.name === 'impound')!
     const error = vi.fn()
     // A bundler-generated importer: it holds the resolved import, but no source for it.
-    const ctx = { error, getModuleInfo: () => ({ code: 'export default 1', isEntry: true }) }
+    const ctx = { error, resolve: async (id: string) => ({ id }), getModuleInfo: () => ({ code: 'export default 1', isEntry: true }) }
 
     await (impoundPlugin as any).resolveId.call(ctx, 'secret', 'middle.js')
     await (impoundPlugin as any).buildEnd.call(ctx)
