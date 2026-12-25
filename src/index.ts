@@ -1,5 +1,4 @@
 import type { Import } from 'es-module-lexer'
-import type { SourceMap } from 'rollup'
 import type { UnpluginBuildContext, UnpluginContext, UnpluginOptions } from 'unplugin'
 import { originalPositionFor, sourceContentFor, TraceMap } from '@jridgewell/trace-mapping'
 import { init, parse } from 'es-module-lexer'
@@ -964,7 +963,7 @@ export const ImpoundPlugin = createUnplugin<ImpoundOptions>((globalOptions) => {
     }
 
     const transformWithSourceMap = {
-      transform(this: { getCombinedSourcemap?: () => SourceMap }, code: string, id: string) {
+      transform(this: { getCombinedSourcemap?: () => unknown }, code: string, id: string) {
         return traceTransform(code, id, this.getCombinedSourcemap?.bind(this))
       },
     }
