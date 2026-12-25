@@ -32,7 +32,9 @@ export default {
       patterns: [
         [/^node:.*/], // disallows all node imports
         ['@nuxt/kit', 'Importing from @nuxt/kit is not allowed in your src/ directory'], // custom error message
-        [(id, importer) => id.endsWith('.server') && `Server-only import in ${importer}`] // functional pattern with importer context
+        [
+          (id, importer) => id.endsWith('.server') && `Server-only import in ${importer}`
+        ] // functional pattern with importer context
       ]
     }),
   ],
@@ -48,7 +50,11 @@ ImpoundPlugin.rollup({
   cwd: dirname(fileURLToPath(import.meta.url)),
   trace: true,
   patterns: [
-    [/\.server$/, 'Server-only import', ['Use a server function instead', 'Move this import to a .server.ts file']]
+    [
+      /\.server$/,
+      'Server-only import',
+      ['Use a server function instead', 'Move this import to a .server.ts file']
+    ]
   ]
 })
 ```
@@ -101,7 +107,9 @@ keep `true` for dev:
 ```js
 ImpoundPlugin.vite({
   trace: isDev ? true : 'lazy',
-  patterns: [[/\.server$/, 'Server-only import']]
+  patterns: [
+    [/\.server$/, 'Server-only import']
+  ]
 })
 ```
 
