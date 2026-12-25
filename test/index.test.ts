@@ -317,6 +317,27 @@ describe('trace mode', () => {
     errorSpy.mockRestore()
   })
 
+  it('checks the next matcher when onViolation returns false', async () => {
+    const onViolation = vi.fn(() => false)
+    const errors: string[] = []
+    const plugins = ImpoundPlugin.rollup({
+      trace: true,
+      matchers: [
+        { patterns: [['secret', 'First']], error: false, onViolation },
+        { patterns: [['secret', 'Second']] },
+      ],
+    })
+    const array = Array.isArray(plugins) ? plugins : [plugins]
+    const impound = array.find(plugin => plugin.name === 'impound')!
+    const trace = array.find(plugin => plugin.name === 'impound:trace')!
+
+    await (trace as any).transform.call({}, 'import secret from "secret"', 'middle.js')
+    await (impound as any).resolveId.call({ error: (message: string) => errors.push(message) }, 'secret', 'middle.js')
+
+    expect(onViolation).toHaveBeenCalledTimes(1)
+    expect(errors).toEqual([expect.stringContaining('Second')])
+  })
+
   it('tracks entries resolved before the trace plugin sees them', async () => {
     const violations: ImpoundViolationInfo[] = []
     const plugins = ImpoundPlugin.rollup({ trace: true, patterns: [['secret', 'Not allowed']], error: false, onViolation: info => void violations.push(info) })
@@ -332,6 +353,24 @@ describe('trace mode', () => {
     await (impoundPlugin as any).resolveId.call({ error: () => {} }, 'secret', 'middle.js')
 
     expect(violations[0]!.trace).toMatchObject([{ file: 'entry.js', import: 'middle.js' }, { file: 'middle.js' }])
+    errorSpy.mockRestore()
+  })
+
+  it('finds the import of a step when cwd makes ids relative', async () => {
+    const violations: ImpoundViolationInfo[] = []
+    const plugins = ImpoundPlugin.rollup({ trace: true, cwd: '/root', patterns: [[/secret/, 'Not allowed']], error: false, onViolation: info => void violations.push(info) })
+    const pluginArray = Array.isArray(plugins) ? plugins : [plugins]
+    const impoundPlugin = pluginArray.find(plugin => plugin.name === 'impound')!
+    const tracePlugin = pluginArray.find(plugin => plugin.name === 'impound:trace')!
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    await (impoundPlugin as any).resolveId.call({ error: () => {} }, '/root/entry.js', undefined, { isEntry: true })
+    await (impoundPlugin as any).resolveId.call({ error: () => {} }, './middle.js', '/root/entry.js')
+    await (tracePlugin as any).transform.call({}, 'import middle from "./middle.js"', '/root/entry.js')
+    await (tracePlugin as any).transform.call({}, 'import secret from "./secret.js"', '/root/middle.js')
+    await (impoundPlugin as any).resolveId.call({ error: () => {} }, './secret.js', '/root/middle.js')
+
+    expect(violations[0]!.trace).toMatchObject([{ file: '/root/entry.js', import: './middle.js', line: 1 }, { file: '/root/middle.js' }])
     errorSpy.mockRestore()
   })
 
